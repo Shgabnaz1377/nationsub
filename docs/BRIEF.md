@@ -1,0 +1,103 @@
+# NationSub: build brief
+
+Read this whole file before you start. It is the spec for the first version.
+
+## What it is
+
+NationSub makes subtitles for any video, in the language you want. You drop in a video, pick
+the language you want the subtitles in, and get subtitles you can watch in place, fix by hand
+and download.
+
+Version 1 supports **English, Italian and Persian (Farsi)**, both as the language spoken in the
+video and as the subtitle language. More languages come later, so nothing may be hard-wired to
+three.
+
+**Everything runs in the browser.** The video never leaves the user's computer: no server, no
+API keys, no bills. This is the main promise of the app; say it on the first screen.
+
+## Stack
+
+- Vue 3 + TypeScript + Vite, static site (same family as her other apps: devkit, physics-playground).
+- `@huggingface/transformers` (transformers.js v3) inside a **Web Worker**, so the page never freezes.
+  Use WebGPU when the browser has it, otherwise WASM. Show which one is in use.
+- Deploy: GitHub Pages from `main` with a GitHub Actions workflow; base path `/nationsub/`.
+  Live address: https://shgabnaz1377.github.io/nationsub/
+- Tests: Vitest for the logic, one Playwright smoke test of the main flow (mock the worker so CI
+  never downloads models).
+
+## How it works
+
+1. **Get the audio.** Decode the file with the Web Audio API (`decodeAudioData`, then resample to
+   16 kHz mono with an `OfflineAudioContext`). Accept common video and audio files (mp4, webm, mov,
+   mkv where the browser can decode it, mp3, m4a, wav). If decoding fails, say so plainly and
+   suggest converting to mp4. Start with a limit of 30 minutes and say so in the UI.
+2. **Speech to text.** Whisper through transformers.js with timestamps (`return_timestamps: true`,
+   chunked long-form). Two quality settings the user can pick:
+   - *Fast*: `onnx-community/whisper-base` (or the closest current ONNX build)
+   - *Better*: `onnx-community/whisper-small`; recommend this for Persian, where base is weak.
+   The spoken language is auto-detected; the user can also set it by hand.
+3. **Translate** each segment when the subtitle language differs from the spoken one:
+   - target English: Whisper's own `task: 'translate'` is fine and saves a second model;
+   - otherwise NLLB-200 (`Xenova/nllb-200-distilled-600M`, codes `eng_Latn`, `ita_Latn`, `pes_Arab`).
+   Check these model ids still exist on the Hub before using them; if a better maintained ONNX
+   build exists, use it and write down why in the README.
+4. **Segments.** Merge or split Whisper chunks into readable subtitles: at most 2 lines,
+   about 42 characters per line, 1 to 7 seconds each, no overlaps.
+5. **Show and fix.** Video player with the subtitles on top (a `<track>` from a generated VTT blob)
+   and next to it an editable list: start, end, text. Clicking a row seeks the video. Edits update
+   the subtitles live. Allow keeping both the original and the translated text and switching between them.
+6. **Download** `.srt` and `.vtt`, file name `<video name>.<lang>.srt`.
+
+## Persian and right-to-left
+
+- Persian subtitles must read right to left in the player and in the editor (`dir="rtl"` on those rows).
+- In SRT/VTT, wrap each Persian line in RLE/PDF or start it with an RLM mark, so punctuation and
+  numbers land on the correct side in common players (VLC, browsers). Test this with a line that
+  ends in "?" and one that holds a number.
+- Use a font with good Persian glyphs (Vazirmatn via fontsource, bundled, no Google Fonts call).
+
+## Model downloads
+
+- Before the first download, show what will download and how big it is, and ask the user to confirm.
+- Show a progress bar per file. Models are cached by the browser; say that the second run is instant.
+- Offer a "clear downloaded models" button in settings.
+- Note in the README: Hugging Face may be slow or blocked in Iran. Leave a single place in the code
+  (one constant) for the model host, so it can later point at a self-hosted mirror.
+
+## Interface
+
+- Interface languages: English, Italian, Persian (RTL layout when Persian). Pick the browser
+  language by default, with a switcher.
+- One clear flow on one screen: Drop video, then "Subtitles in: English / Italiano / فارسی",
+  then Make subtitles, then a progress bar with stages (Preparing audio, Listening, Translating),
+  then the player and editor.
+- A cancel button that stops the worker.
+- Works on a phone screen, but say that a laptop is faster.
+- Name and logo text: **NationSub**. Simple, clean, a flag-neutral globe/speech-bubble mark drawn in SVG.
+- Footer: "Made by Shabnaz Ghaffari" linking to https://www.shabnazghaffari.com/projects
+
+## Not in version 1
+
+Burning subtitles into the video file (ffmpeg.wasm), YouTube links, accounts, any server.
+List them in the README under "Next".
+
+## Done when
+
+- [ ] A 1-minute English clip gives correct English subtitles, plus Italian and Persian translations.
+- [ ] An Italian clip and a Persian clip work the same way, both auto-detected.
+- [ ] Persian subtitles display right to left in the player, the editor and VLC (checked by hand).
+- [ ] SRT and VTT downloads open in VLC with correct timing.
+- [ ] Editing a row changes the subtitles shown on the video.
+- [ ] Cancel works mid-run; a second run on the same page works.
+- [ ] Vitest covers: SRT/VTT formatting (timestamps, RTL marks), segment merge/split rules,
+      language-code mapping. Playwright smoke test passes with the worker mocked.
+- [ ] `npm run build` passes with no type errors; CI runs lint, typecheck, tests and build on every PR.
+- [ ] Deployed to GitHub Pages; open the live site in a browser and check the console has no errors.
+- [ ] README: what it is, the privacy promise, how it works, models used and their sizes, "Next".
+
+## Working rules
+
+- Work on a branch, open a PR, merge when CI is green. One PR per meaningful step is fine.
+- Never add a server, analytics, or any network call other than the model downloads.
+- When it is live, tell Shabnaz the URL. Adding NationSub to her /projects page is done separately
+  in the `shabkiyan` repo (`app/data/projects.ts` + `projects.items.nationsub` in the 4 locale files).
