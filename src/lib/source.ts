@@ -7,7 +7,8 @@ export interface AudioSource {
   mode: 'stream' | 'fallback'
   /** seconds; null only for the fallback path before decoding */
   duration: number | null
-  windows(startWindow: number, onStats?: (peakBuffered: number) => void): AsyncGenerator<AudioWindow>
+  /** Windows startWindow..endWindow (inclusive; default: to the end). Nothing past endWindow is decoded. */
+  windows(startWindow: number, onStats?: (peakBuffered: number) => void, endWindow?: number): AsyncGenerator<AudioWindow>
   dispose(): void
 }
 
@@ -46,7 +47,7 @@ export async function openAudioSource(file: File): Promise<AudioSource> {
       mode: 'stream',
       duration,
       dispose: () => inp.dispose(),
-      async *windows(startWindow, onStats) {
+      async *windows(startWindow, onStats, endWindow = Infinity) {
         const startSec = audioStart(startWindow)
         const windower = new Windower(startWindow)
         const rs = new Resampler(sampleRate)
@@ -67,15 +68,26 @@ export async function openAudioSource(file: File): Promise<AudioSource> {
             let gap = Math.round((ts - pos) * rate)
             while (gap > 0) {
               const n = Math.min(gap, rate * 5)
-              for (const w of windower.push(rs.process(new Float32Array(n)))) yield w
+              for (const w of windower.push(rs.process(new Float32Array(n)))) {
+                if (w.index > endWindow) return
+                yield w
+                if (w.index === endWindow) return
+              }
               gap -= n
             }
           }
-          for (const w of windower.push(rs.process(mono))) yield w
+          for (const w of windower.push(rs.process(mono))) {
+            if (w.index > endWindow) return
+            yield w
+            if (w.index === endWindow) return
+          }
           pos = ts + mono.length / rate
           onStats?.(windower.peakBuffered)
         }
-        for (const w of windower.flush()) yield w
+        for (const w of windower.flush()) {
+          if (w.index > endWindow) return
+          yield w
+        }
       },
     }
   } catch (e) {
@@ -87,16 +99,22 @@ export async function openAudioSource(file: File): Promise<AudioSource> {
       mode: 'fallback',
       duration: null,
       dispose: () => undefined,
-      async *windows(startWindow) {
+      async *windows(startWindow, _onStats, endWindow = Infinity) {
         const all = await decodeToMono16k(file) // throws decode / tooLong (30 min cap) / empty
         const windower = new Windower(startWindow)
         let from = Math.round(audioStart(startWindow) * SAMPLE_RATE_16K)
         const step = SAMPLE_RATE_16K * 5
         while (from < all.length) {
-          for (const w of windower.push(all.subarray(from, from + step))) yield w
+          for (const w of windower.push(all.subarray(from, from + step))) {
+            if (w.index > endWindow) return
+            yield w
+          }
           from += step
         }
-        for (const w of windower.flush()) yield w
+        for (const w of windower.flush()) {
+          if (w.index > endWindow) return
+          yield w
+        }
       },
     }
   }

@@ -218,3 +218,43 @@ test('a huge file in a format that cannot be streamed gets a plain message, not 
   await page.getByTestId('file').setInputFiles(path)
   await expect(page.getByTestId('error')).toContainText('cannot be read in pieces')
 })
+
+test('From/To: only that part is processed, progress and cue times respect it', async ({ page }) => {
+  test.setTimeout(120_000)
+  const path = await longWav(30 * 60)
+  const errors: string[] = []
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
+  await page.goto('./')
+  await page.getByTestId('file').setInputFiles(path)
+  await expect(page.getByTestId('duration')).toHaveText('30:00')
+  await page.getByTestId('spoken').selectOption('en')
+  await page.getByTestId('target').selectOption('fa')
+
+  // bad input is explained and blocks the run
+  await page.getByTestId('range-from').fill('9:99')
+  await expect(page.getByTestId('range-error')).toBeVisible()
+  await expect(page.getByTestId('make')).toBeDisabled()
+  await page.getByTestId('range-from').fill('20:00')
+  await page.getByTestId('range-to').fill('10:00')
+  await expect(page.getByTestId('range-error')).toContainText('later')
+  await page.getByTestId('range-from').fill('10:00')
+  await page.getByTestId('range-to').fill('15:00')
+  await expect(page.getByTestId('range-note')).toContainText('10:00 to 15:00')
+  await expect(page.getByTestId('best-translation')).toHaveCount(0) // no WebGPU here: the big translator is not offered
+
+  await page.getByTestId('make').click()
+  await page.getByTestId('confirm-go').click()
+  await expect(page.getByTestId('progress-text')).toContainText('of 5:00', { timeout: 30_000 })
+  await expect(page.getByTestId('new-file')).toBeVisible({ timeout: 60_000 })
+
+  const log = await page.evaluate(() => window.__mockLog ?? [])
+  expect(log[0]).toBe(Math.floor(600 / 26))
+  expect(log.at(-1)).toBe(Math.ceil(900 / 26) - 1)
+  expect(await page.evaluate(() => window.__mockTranslateCalls)).toBeGreaterThan(5)
+  const starts = await page.getByTestId('row').locator('input').evaluateAll((els) => els.map((e) => Number((e as HTMLInputElement).value)).filter((_, i) => i % 2 === 0))
+  expect(Math.min(...starts)).toBeGreaterThanOrEqual(600)
+  expect(Math.max(...starts)).toBeLessThan(900)
+  // translation ran in the second worker, alongside transcription
+  expect(await page.evaluate(() => window.__nationsubStats?.maxAhead)).toBeGreaterThanOrEqual(2)
+  expect(errors).toEqual([])
+})

@@ -2,9 +2,9 @@
 import { env, pipeline, Tensor } from '@huggingface/transformers'
 import ortWasm from '../../node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.asyncify.wasm?url'
 import ortMjs from '../../node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.asyncify.mjs?url'
-import { MODEL_HOST, NLLB_MODEL, SAMPLE_RATE, whisperChoice, type WhisperChoice } from '../lib/config'
+import { MODEL_HOST, SAMPLE_RATE, whisperChoice, type WhisperChoice } from '../lib/config'
 import { detectCaps } from '../lib/device'
-import { LANGUAGES, getLanguage, toNllb, toWhisper } from '../lib/languages'
+import { LANGUAGES, toWhisper } from '../lib/languages'
 import type { StartRequest, WindowRequest, WorkerEvent, WorkerRequest } from '../lib/protocol'
 import { keepChunks, shiftChunks } from '../lib/windows'
 import type { RawChunk } from '../lib/segments'
@@ -120,17 +120,7 @@ async function doWindow(w: WindowRequest) {
   post({ type: 'stage', stage: 'listening' })
   const original = keepChunks(shiftChunks(await transcribe(asr, w.audio, spoken), w.audioFrom), w.keepFrom, w.keepTo)
 
-  let translated: RawChunk[] | null = null
-  if (cfg.target !== spoken) {
-    post({ type: 'stage', stage: 'translating' })
-    const nllb = await getPipeline('translation', NLLB_MODEL.id, { device: 'wasm', dtype: 'q8' })
-    translated = []
-    for (const c of original) {
-      const r = await nllb(c.text, { src_lang: toNllb(spoken), tgt_lang: toNllb(getLanguage(cfg.target).code), max_length: 256, no_repeat_ngram_size: 4 })
-      translated.push({ text: r[0].translation_text as string, timestamp: c.timestamp })
-    }
-  }
-  post({ type: 'windowResult', index: w.index, spoken, original, translated })
+  post({ type: 'windowResult', index: w.index, spoken, original })
 }
 
 self.onmessage = (e: MessageEvent<WorkerRequest>) => {

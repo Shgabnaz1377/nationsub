@@ -43,6 +43,34 @@ export function whisperChoice(quality: Quality, caps: DeviceCaps): WhisperChoice
 }
 
 export const NLLB_MODEL = { id: 'Xenova/nllb-200-distilled-600M', approxMB: 895 }
+export const GEMMA_MODEL = { id: 'onnx-community/translategemma-text-4b-it-ONNX', approxMB: 2715 }
+
+export type Translator = 'standard' | 'best'
+
+export interface TranslatorChoice {
+  kind: 'nllb' | 'gemma'
+  id: string
+  dtype: string | Record<string, string>
+  device: 'webgpu' | 'wasm'
+  /** MB of the files actually requested (read from the Hub, Dec 2026) */
+  approxMB: number
+}
+
+/** The "best translation" model needs WebGPU with fp16 shaders and a strong GPU. */
+export const bestTranslatorAvailable = (caps: DeviceCaps) => caps.webgpu && caps.f16
+
+/**
+ * standard: NLLB-200 distilled 600M, on WebGPU (4-bit, fp16 activations) when possible, else int8 on WASM.
+ * best:     TranslateGemma 4B (4-bit, fp16) on WebGPU. There is no transformers.js-compatible
+ *           quantized NLLB 1.3B/3.3B on the Hub, so this is the strongest model that works.
+ */
+export function translatorChoice(translator: Translator, caps: DeviceCaps): TranslatorChoice {
+  if (translator === 'best' && bestTranslatorAvailable(caps))
+    return { kind: 'gemma', id: GEMMA_MODEL.id, dtype: 'q4f16', device: 'webgpu', approxMB: GEMMA_MODEL.approxMB }
+  if (bestTranslatorAvailable(caps))
+    return { kind: 'nllb', id: NLLB_MODEL.id, dtype: { encoder_model: 'q4f16', decoder_model_merged: 'q4f16' }, device: 'webgpu', approxMB: 1254 }
+  return { kind: 'nllb', id: NLLB_MODEL.id, dtype: { encoder_model: 'q8', decoder_model_merged: 'q8' }, device: 'wasm', approxMB: NLLB_MODEL.approxMB }
+}
 
 /**
  * Whisper's own "translate" task is NOT used: it produced nonsense and repetition loops.
