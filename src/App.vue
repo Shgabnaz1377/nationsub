@@ -6,7 +6,7 @@ import Logo from './components/Logo.vue'
 import { t, uiLang, setUiLang, uiDir, UI_STRINGS } from './i18n'
 import { LANGUAGES, getLanguage, isRtl } from './lib/languages'
 import { AudioDecodeError } from './lib/audio'
-import { bestTranslatorAvailable, needsNllb, translatorChoice, whisperChoice, type DeviceCaps, type Quality, type Translator } from './lib/config'
+import { bestTranslatorAvailable, defaultQuality, needsNllb, translatorChoice, whisperChoice, type DeviceCaps, type Quality, type Translator } from './lib/config'
 import { detectCaps } from './lib/device'
 import { resolveOverlaps, type Cue } from './lib/segments'
 import { downloadName, toSrt, toVtt } from './lib/subtitles'
@@ -27,7 +27,12 @@ const file = ref<File | null>(null)
 const videoUrl = ref('')
 const target = ref(LANGUAGES[0]!.code)
 const spoken = ref('auto')
-const quality = ref<Quality>('fast')
+const quality = ref<Quality>(defaultQuality('auto'))
+// the default follows the spoken language until the user picks a quality by hand
+let qualityPicked = false
+const pickQuality = () => { qualityPicked = true }
+watch(spoken, (s) => { if (!qualityPicked) quality.value = defaultQuality(s) })
+const recommendBetter = computed(() => spoken.value === 'fa' || spoken.value === 'auto')
 const error = ref('')
 const notice = ref('')
 const device = ref<'webgpu' | 'wasm' | ''>('')
@@ -380,13 +385,13 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
             </select>
           </label>
           <label>{{ t('quality') }}
-            <select v-model="quality" data-test="quality">
+            <select v-model="quality" data-test="quality" @change="pickQuality">
               <option value="fast">{{ t('fast') }}</option>
-              <option value="better">{{ t('better') }}</option>
+              <option value="better">{{ t('better') }}<template v-if="recommendBetter"> · {{ t('recommended') }}</template></option>
             </select>
           </label>
         </div>
-        <small v-if="quality === 'fast' && (target === 'fa' || spoken === 'fa' || spoken === 'auto')" class="hint">{{ t('betterHint') }}</small>
+        <small v-if="recommendBetter" class="hint" data-test="better-hint">{{ t('betterHint') }}</small>
         <small v-if="quality === 'better' && choice.id.includes('large')" class="hint" data-test="large-hint">{{ t('betterLarge') }}</small>
         <details class="tips" :open="notesOpen" @toggle="notesOpen = ($event.target as HTMLDetailsElement).open">
           <summary class="hint">ℹ️ {{ t('tipsShort') }}</summary>

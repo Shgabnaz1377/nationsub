@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { resumeKey, resumeStore, type ResumeRecord } from '../src/lib/resumeStore'
 import { estimateRemaining, formatClock, guessSeconds } from '../src/lib/estimate'
-import { NLLB_MODEL, needsNllb, whisperChoice } from '../src/lib/config'
+import { NLLB_MODEL, defaultQuality, needsNllb, whisperChoice } from '../src/lib/config'
 
 const base = { name: 'film.mkv', size: 3_500_000_000, duration: 10930.4, target: 'en', quality: 'better' as const }
 const rec = (over: Partial<ResumeRecord> = {}): ResumeRecord => ({
@@ -76,6 +76,15 @@ describe('time estimates', () => {
     const wasm = guessSeconds(10800, 'wasm', 'better', false)
     expect(wasm).toBeGreaterThan(gpu * 10)
     expect(guessSeconds(10800, 'webgpu', 'fast', true)).toBeGreaterThan(gpu)
+  })
+})
+
+describe('default quality', () => {
+  it('is Better for Persian and for auto-detect, Fast for English and Italian', () => {
+    expect(defaultQuality('auto')).toBe('better')
+    expect(defaultQuality('fa')).toBe('better')
+    expect(defaultQuality('en')).toBe('fast')
+    expect(defaultQuality('it')).toBe('fast')
   })
 })
 

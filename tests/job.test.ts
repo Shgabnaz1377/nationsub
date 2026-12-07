@@ -280,3 +280,36 @@ describe('every cue keeps its own translation (no drift between the two language
     expect(t2.original.map((c) => c.translation)).toEqual(['T:a a', 'T:b b', 'T:c c', 'T:d d'])
   })
 })
+
+describe('Cancel saves exactly where the run stopped', () => {
+  it('the saved position equals the position shown on screen, at any moment of cancelling', async () => {
+    // The screen shows job.nextWindow ("Continue from ..."); a reload must offer the very same place.
+    for (const at of [20, 45, 70, 95, 130, 170, 230, 300]) {
+      await resumeStore.clear()
+      const t = tracks()
+      const job = make(fakeEngine({ asrDelay: 3, trDelay: 25 }), t, {}, 40 * 26)
+      const run = job.run()
+      await sleep(at)
+      job.cancel()
+      expect(await run).toBe('cancelled')
+      const shown = job.nextWindow
+      const rec = await resumeStore.get(job.key!)
+      if (shown === 0) continue
+      expect(rec, `cancelled at ${at} ms`).not.toBeNull()
+      expect(rec!.nextWindow, `cancelled at ${at} ms`).toBe(shown)
+      // and nothing older is written afterwards by a save that was still in flight
+      await sleep(120)
+      expect((await resumeStore.get(job.key!))!.nextWindow, `after settling, cancelled at ${at} ms`).toBe(shown)
+    }
+  })
+  it('an older save can never overwrite a newer one', async () => {
+    const job = make(fakeEngine(), tracks())
+    await job.run()
+    const key = job.key!
+    // many saves in a row: the last one wins and the record is whole
+    await Promise.all([job.persist(), job.persist(), job.persist()])
+    const rec = await resumeStore.get(key)
+    expect(rec!.complete).toBe(true)
+    expect(rec!.nextWindow).toBe(10)
+  })
+})
