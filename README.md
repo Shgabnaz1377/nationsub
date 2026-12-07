@@ -22,15 +22,15 @@ Persian is shown right to left in the player and the editor. In SRT/VTT every Pe
 
 ## Models and sizes
 
-| Use | Model | Download (approx.) |
+| Use | Model | Download: WASM / WebGPU |
 | --- | --- | --- |
-| Fast | `onnx-community/whisper-base` | ~150 MB |
-| Better (recommended for Persian) | `onnx-community/whisper-small` | ~480 MB |
-| Translate to Italian/Persian | `Xenova/nllb-200-distilled-600M` | ~880 MB |
+| Fast | `onnx-community/whisper-base` | ~77 MB / ~206 MB |
+| Better (recommended for Persian) | `onnx-community/whisper-small` | ~249 MB / ~586 MB |
+| Translate to Italian/Persian | `Xenova/nllb-200-distilled-600M` | ~895 MB (always WASM, int8) |
 
-Sizes are estimates for the quantised files the app asks for; the app shows real per-file progress while downloading. The browser caches the models, so the second run is instant and works offline. "Settings → Clear downloaded models" removes them.
+Sizes are the real file sizes of the files the app requests (read from the Hub in December 2026); WebGPU uses a full-precision encoder, so it downloads more. The app shows per-file progress. The browser caches the models, so the second run is instant and works offline. "Settings → Clear downloaded models" removes them.
 
-**Model ids.** The ids above are the ones named in the project brief. They could **not** be re-verified against the Hugging Face Hub when this version was built (the build environment had no access to huggingface.co), so the first real run on a normal connection is the check. If an id has moved, change it in `src/lib/config.ts`.
+**Model ids.** All three ids were checked on the Hugging Face Hub in December 2026 and still exist (`whisper-base` updated Nov 2026, `whisper-small` Jun 2025, NLLB Mar 2026); no replacement was needed. If one ever moves, change it in `src/lib/config.ts`.
 
 **Hugging Face may be slow or blocked in some countries (for example Iran).** The model host is one constant, `MODEL_HOST` in `src/lib/config.ts`, so it can later point at a self-hosted mirror.
 

@@ -61,7 +61,7 @@ const stageLabel = (s: string) => t('stage' + s[0]!.toUpperCase() + s.slice(1))
 const needsTranslate = computed(() => spoken.value === 'auto' || spoken.value !== target.value)
 
 const modelList = computed(() => {
-  const list = [{ name: WHISPER_MODELS[quality.value].id, mb: WHISPER_MODELS[quality.value].approxMB }]
+  const list = [{ name: WHISPER_MODELS[quality.value].id, mb: WHISPER_MODELS[quality.value].approxMB['gpu' in navigator ? 'webgpu' : 'wasm'] }]
   const needNllb = target.value !== 'en' && (spoken.value === 'auto' || spoken.value !== target.value)
   if (needNllb) list.push({ name: NLLB_MODEL.id + ' (only if translating)', mb: NLLB_MODEL.approxMB })
   return list
