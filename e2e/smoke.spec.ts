@@ -1,4 +1,8 @@
 import { expect, test } from '@playwright/test'
+import { createWriteStream, mkdtempSync, truncateSync, writeFileSync } from 'node:fs'
+import { once } from 'node:events'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 /** 3 seconds of a 440 Hz tone as a 16-bit mono WAV. */
 function wav(): Buffer {
@@ -34,18 +38,22 @@ test('main flow: drop, confirm, run, edit, download, cancel, run again', async (
   await expect(page.getByTestId('progress')).toBeVisible()
   await expect(page.getByTestId('row').first()).toBeVisible({ timeout: 15_000 })
 
+  // the newest cue stays open until the run ends; then everything is editable
+  await expect(page.getByTestId('new-file')).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByTestId('row-text').first()).toBeEnabled()
+
   // Persian rows are right to left
   await expect(page.getByTestId('row-text').first()).toHaveAttribute('dir', 'rtl')
   await expect(page.getByTestId('row-text').first()).toHaveValue(/سلام/)
 
   // editing a row changes the generated VTT track
   await page.getByTestId('row-text').first().fill('ویرایش شد؟')
-  const vtt = await page.evaluate(async () => {
+  const readVtt = () => page.evaluate(async () => {
     const src = document.querySelector('track')!.getAttribute('src')!
     return await (await fetch(src)).text()
   })
-  expect(vtt).toContain('ویرایش شد؟')
-  expect(vtt).toContain('‫')
+  await expect.poll(readVtt).toContain('ویرایش شد؟')
+  expect(await readVtt()).toContain(String.fromCharCode(0x202b)) // RLE mark
 
   // switch to the original text
   await page.getByTestId('view-original').click()
@@ -66,7 +74,7 @@ test('main flow: drop, confirm, run, edit, download, cancel, run again', async (
   await page.getByTestId('cancel').click()
   await expect(page.getByTestId('notice')).toContainText('Cancelled')
   await page.getByTestId('make').click()
-  await expect(page.getByTestId('row').first()).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByTestId('new-file')).toBeVisible({ timeout: 15_000 })
 
   expect(errors).toEqual([])
 })
@@ -84,4 +92,129 @@ test('an undecodable file shows a plain message', async ({ page }) => {
   await page.getByTestId('make').click()
   await page.getByTestId('confirm-go').click()
   await expect(page.getByTestId('error')).toContainText('convert it to mp4')
+})
+
+/** A WAV of `seconds` of a 400 Hz tone: 8 kHz, 8-bit, mono (so 2 hours is only 58 MB on disk). */
+async function longWav(seconds: number): Promise<string> {
+  const dir = mkdtempSync(join(tmpdir(), 'nationsub-'))
+  const path = join(dir, 'Long Film.wav')
+  const rate = 8000, n = rate * seconds
+  const head = Buffer.alloc(44)
+  head.write('RIFF', 0); head.writeUInt32LE(36 + n, 4); head.write('WAVEfmt ', 8)
+  head.writeUInt32LE(16, 16); head.writeUInt16LE(1, 20); head.writeUInt16LE(1, 22)
+  head.writeUInt32LE(rate, 24); head.writeUInt32LE(rate, 28); head.writeUInt16LE(1, 32); head.writeUInt16LE(8, 34)
+  head.write('data', 36); head.writeUInt32LE(n, 40)
+  const second = Buffer.alloc(rate)
+  for (let i = 0; i < rate; i++) second[i] = 128 + Math.round(Math.sin((2 * Math.PI * 400 * i) / rate) * 60)
+  const out = createWriteStream(path)
+  out.write(head)
+  for (let s = 0; s < seconds; s++) if (!out.write(second)) await once(out, 'drain')
+  out.end()
+  await once(out, 'finish')
+  return path
+}
+
+const clock = (t: string) => t.split(':').map(Number).reduce((a, b) => a * 60 + b, 0)
+
+test('a 2-hour film streams in small pieces, shows progress, saves partial results and resumes', async ({ page }) => {
+  test.setTimeout(240_000)
+  const path = await longWav(2 * 3600)
+  const errors: string[] = []
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
+  page.on('pageerror', (e) => errors.push(e.message))
+  // record how the page reads the file: it must never read it whole
+  await page.addInitScript(() => {
+    const stats = { maxRead: 0, bigReads: 0 }
+    ;(window as unknown as { __blob: typeof stats }).__blob = stats
+    const ab = Blob.prototype.arrayBuffer
+    Blob.prototype.arrayBuffer = function () {
+      stats.maxRead = Math.max(stats.maxRead, this.size)
+      if (this.size > 20_000_000) stats.bigReads++
+      return ab.call(this)
+    }
+  })
+  await page.goto('./')
+  await expect(page.getByTestId('promise-file')).toContainText('never uploaded')
+  await page.getByTestId('file').setInputFiles(path)
+  await expect(page.getByTestId('duration')).toHaveText('2:00:00')
+  await page.getByTestId('target').selectOption('fa')
+  await page.getByTestId('spoken').selectOption('en')
+  await page.getByTestId('make').click()
+
+  // honest confirm dialog: estimate + the WASM warning (the test browser has no WebGPU)
+  await expect(page.getByTestId('confirm')).toBeVisible()
+  await expect(page.getByTestId('estimate')).toContainText('Rough estimate')
+  await expect(page.getByTestId('device-note')).toContainText('WebGPU')
+  await page.getByTestId('confirm-go').click()
+
+  // cues appear while the run is still going, with a real progress bar
+  await expect(page.getByTestId('row').first()).toBeVisible({ timeout: 60_000 })
+  await expect(page.getByTestId('progress')).toBeVisible()
+  await expect(page.getByTestId('progress-text')).toContainText('of 2:00:00')
+
+  // a partial download works while the run continues
+  const [part] = await Promise.all([page.waitForEvent('download'), page.getByTestId('dl-srt').click()])
+  expect(part.suggestedFilename()).toBe('Long Film.fa.srt')
+
+  // let it get a good way in, then stop
+  await expect.poll(async () => page.getByTestId('row').count(), { timeout: 60_000 }).toBeGreaterThan(150)
+  await page.getByTestId('cancel').click()
+  await expect(page.getByTestId('paused')).toBeVisible()
+  const rowsAtPause = await page.getByTestId('row').count()
+  expect(rowsAtPause).toBeGreaterThan(100)
+  const label = (await page.getByTestId('continue').innerText()).replace('Continue from ', '')
+  const resumeAt = clock(label) / 26
+  expect(Number.isInteger(resumeAt)).toBe(true)
+
+  // the film was never loaded whole, and memory stayed flat
+  const mem = await page.evaluate(() => ({
+    blob: (window as unknown as { __blob: { maxRead: number; bigReads: number } }).__blob,
+    stats: (window as unknown as { __nationsubStats: { peakBuffered: number } }).__nationsubStats,
+    heap: (performance as unknown as { memory: { usedJSHeapSize: number } }).memory.usedJSHeapSize,
+  }))
+  expect(mem.blob.bigReads).toBe(0)
+  expect(mem.blob.maxRead).toBeLessThan(16_000_000)
+  expect(mem.stats.peakBuffered).toBeLessThanOrEqual(33 * 16000) // never more than one 30 s window of audio
+  expect(mem.heap).toBeLessThan(250_000_000)
+
+  // reload the page (a closed tab): the same file offers to continue from the saved place
+  await page.reload()
+  await page.getByTestId('file').setInputFiles(path)
+  await page.getByTestId('target').selectOption('fa')
+  await page.getByTestId('spoken').selectOption('en')
+  await expect(page.getByTestId('resume')).toBeVisible()
+  await expect(page.getByTestId('continue-saved')).toHaveText(`Continue from ${label}`)
+  await page.getByTestId('continue-saved').click()
+  await page.getByTestId('confirm-go').click()
+  await expect(page.getByTestId('row').first()).toBeVisible({ timeout: 30_000 })
+  // the saved cues are back at once, and the run restarts at the saved window, not at 0
+  await expect.poll(() => page.evaluate(() => window.__mockLog?.[0]), { timeout: 30_000 }).toBe(resumeAt)
+
+  await expect(page.getByTestId('new-file')).toBeVisible({ timeout: 120_000 })
+  const texts = await page.getByTestId('row-text').evaluateAll((els) => els.map((e) => (e as HTMLTextAreaElement).value))
+  expect(texts.length).toBeGreaterThan(1300)
+  expect(new Set(texts).size).toBe(texts.length) // no window was done twice, none was lost across the resume
+  const log = await page.evaluate(() => window.__mockLog ?? [])
+  expect(log.at(-1)).toBe(Math.ceil(7200 / 26) - 1)
+  expect(errors).toEqual([])
+
+  // finished subtitles are saved too: reopening needs no run at all
+  await page.reload()
+  await page.getByTestId('file').setInputFiles(path)
+  await page.getByTestId('target').selectOption('fa')
+  await page.getByTestId('spoken').selectOption('en')
+  await expect(page.getByTestId('open-saved')).toBeVisible()
+  await page.getByTestId('open-saved').click()
+  await expect(page.getByTestId('new-file')).toBeVisible()
+  expect(await page.getByTestId('row').count()).toBe(texts.length)
+})
+
+test('a huge file in a format that cannot be streamed gets a plain message, not a crash', async ({ page }) => {
+  const dir = mkdtempSync(join(tmpdir(), 'nationsub-'))
+  const path = join(dir, 'big.mkv')
+  writeFileSync(path, 'not really a film')
+  truncateSync(path, 320 * 1024 * 1024) // sparse: costs no disk
+  await page.goto('./')
+  await page.getByTestId('file').setInputFiles(path)
+  await expect(page.getByTestId('error')).toContainText('cannot be read in pieces')
 })
