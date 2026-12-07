@@ -111,3 +111,13 @@ Shabnaz's real use is Persian feature films of about 3 hours (2 to 5 GB mp4/mkv)
 - Long-run safety: Screen Wake Lock, warning before closing the tab, honest WebGPU/WASM time estimate in the confirm dialog.
 - UI says in en/it/fa that the movie is opened on her computer and never uploaded.
 - Quality (from a real test): Whisper translate never used; large-v3-turbo as the WebGPU "Better" model; repetition guards (no-repeat n-gram, no carry-over between windows, repeated cues dropped).
+
+## Version 1.2: translation quality, speed, range
+
+From a real Chrome test of v1.1 (WebGPU, Better): Persian transcript near-perfect, English weak, and a 70 minute film took about as long as it lasts.
+
+- Translation: split every cue into sentences (. ؟ ! and ،) and translate each separately; Persian glossary for food names and forms of address (kubideh, barg, gheymeh, ghormeh sabzi, doogh, tahdig, joon, khanum, agha) kept as transliterations; opt-in bigger translator for Better with its download size shown (no compatible NLLB 1.3B/3.3B ONNX exists, so TranslateGemma 4B), automatic fallback to the standard one.
+- Speed: NLLB on WebGPU when available, batched translate calls, translation in its own worker overlapping transcription of the next window. (Whisper batching is not possible in transformers.js.)
+- Range: optional From/To (mm:ss or h:mm:ss); resume and progress respect it; cue times stay relative to the whole film.
+- Keep: streaming, 4 hour cap, resume, nothing uploaded.
+

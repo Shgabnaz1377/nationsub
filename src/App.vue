@@ -6,7 +6,7 @@ import Logo from './components/Logo.vue'
 import { t, uiLang, setUiLang, uiDir, UI_STRINGS } from './i18n'
 import { LANGUAGES, getLanguage, isRtl } from './lib/languages'
 import { AudioDecodeError } from './lib/audio'
-import { NLLB_MODEL, needsNllb, whisperChoice, type DeviceCaps, type Quality } from './lib/config'
+import { bestTranslatorAvailable, needsNllb, translatorChoice, whisperChoice, type DeviceCaps, type Quality, type Translator } from './lib/config'
 import { detectCaps } from './lib/device'
 import { resolveOverlaps, type Cue } from './lib/segments'
 import { downloadName, toSrt, toVtt } from './lib/subtitles'
@@ -16,6 +16,7 @@ import { SubtitleJob, type Progress, type Tracks } from './lib/job'
 import { openAudioSource } from './lib/source'
 import { resumeKey, resumeStore, type ResumeRecord } from './lib/resumeStore'
 import { HOP_S } from './lib/windows'
+import { resolveRange } from './lib/range'
 import type { WorkerEvent } from './lib/protocol'
 
 type Phase = 'idle' | 'confirm' | 'running' | 'paused' | 'done'
@@ -34,7 +35,10 @@ const caps = ref<DeviceCaps>({ webgpu: false, f16: false })
 const stage = ref<'preparing' | 'loading' | 'listening' | 'translating'>('preparing')
 const detected = ref<{ lang: string; confident: boolean } | null>(null)
 const files = reactive<Record<string, { loaded: number; total: number; done: boolean }>>({})
-const progress = ref<Progress>({ done: 0, total: null, eta: null })
+const progress = ref<Progress>({ done: 0, total: null, eta: null, speed: null })
+const rangeFrom = ref('')
+const rangeTo = ref('')
+const useBest = ref(false)
 const probe = ref<{ duration: number | null } | null>(null)
 const saved = ref<ResumeRecord | null>(null)
 const tracks = reactive<Tracks>({ original: [], translated: null, tailOriginal: [], tailTranslated: [] })
@@ -85,11 +89,19 @@ watch(() => [tracks.original, tracks.translated], () => {
 // ---- models / estimate for the confirm dialog
 const choice = computed(() => whisperChoice(quality.value, caps.value))
 const wantsNllb = computed(() => needsNllb(spoken.value, target.value))
+const transChoiceBestMb = computed(() => translatorChoice('best', caps.value).approxMB)
+const canBest = computed(() => quality.value === 'better' && bestTranslatorAvailable(caps.value) && wantsNllb.value)
+const translator = computed<Translator>(() => (canBest.value && useBest.value ? 'best' : 'standard'))
+const transChoice = computed(() => translatorChoice(translator.value, caps.value))
 const modelList = computed(() => {
   const list = [{ name: choice.value.id, mb: choice.value.approxMB }]
-  if (wantsNllb.value) list.push({ name: NLLB_MODEL.id, mb: NLLB_MODEL.approxMB })
+  if (wantsNllb.value) list.push({ name: transChoice.value.id, mb: transChoice.value.approxMB })
   return list
 })
+const rangeResult = computed(() => resolveRange(rangeFrom.value, rangeTo.value, probe.value?.duration ?? null))
+const range = computed(() => (rangeResult.value.ok ? rangeResult.value.range : null))
+const rangeError = computed(() => (rangeResult.value.ok ? '' : t(({ format: 'errRangeFormat', order: 'errRangeOrder', beyond: 'errRangeBeyond' } as const)[rangeResult.value.error])))
+const rangeLength = computed(() => (range.value ? range.value.to - range.value.from : (probe.value?.duration ?? 0)))
 const totalMb = computed(() => modelList.value.reduce((s, m) => s + m.mb, 0))
 const confirmedKey = (id: string) => `nationsub:downloaded:${id}`
 function allConfirmed() {
@@ -99,13 +111,13 @@ function markConfirmed() {
   try { modelList.value.forEach((m) => localStorage.setItem(confirmedKey(m.name), '1')) } catch { /* ignore */ }
 }
 const allConfirmedNow = ref(false) // true: models already downloaded, so the dialog only shows the estimate
-const isLong = computed(() => (probe.value?.duration ?? 0) > 20 * 60)
+const isLong = computed(() => rangeLength.value > 20 * 60)
 const lenText = (sec: number) => {
   const d = formatDuration(sec)
   return d.h > 0 ? t('hm', d) : t('minutesOnly', { m: d.m })
 }
 const estimateText = computed(() => {
-  const d = probe.value?.duration
+  const d = rangeLength.value
   if (!d) return ''
   const secs = guessSeconds(d, choice.value.device, quality.value, wantsNllb.value)
   return t('confirmEstimate', { len: lenText(d), t: lenText(secs) })
@@ -130,7 +142,7 @@ async function setFile(f: File | undefined | null) {
 function resetResult() {
   job = null
   tracks.original = []; tracks.translated = null; tracks.tailOriginal = []; tracks.tailTranslated = []
-  progress.value = { done: 0, total: null, eta: null }
+  progress.value = { done: 0, total: null, eta: null, speed: null }
 }
 function onPick(e: Event) { void setFile((e.target as HTMLInputElement).files?.[0]) }
 function onDrop(e: DragEvent) { e.preventDefault(); void setFile(e.dataTransfer?.files?.[0]) }
@@ -142,11 +154,11 @@ function fail(e: unknown) {
 }
 
 // ---- resume lookup
-watch([file, probe, target, quality, phase], async () => {
+watch([file, probe, target, quality, translator, range, phase], async () => {
   saved.value = null
   const d = probe.value?.duration
-  if (!file.value || !d || (phase.value !== 'idle' && phase.value !== 'confirm')) return
-  const rec = await resumeStore.get(resumeKey({ name: file.value.name, size: file.value.size, duration: d, target: target.value, quality: quality.value }))
+  if (!file.value || !d || !rangeResult.value.ok || (phase.value !== 'idle' && phase.value !== 'confirm')) return
+  const rec = await resumeStore.get(resumeKey({ name: file.value.name, size: file.value.size, duration: d, target: target.value, quality: quality.value, translator: translator.value, range: range.value }))
   if (rec && (rec.original.length || rec.nextWindow > 0)) saved.value = rec
 })
 const savedTime = computed(() => (saved.value ? formatClock(Math.min(saved.value.duration, saved.value.nextWindow * HOP_S)) : ''))
@@ -206,7 +218,7 @@ async function go() {
   void acquireWakeLock()
   if (!job || pendingResume) {
     job = new SubtitleJob({
-      file: file.value, target: target.value, spoken: spoken.value, quality: quality.value, engine, tracks,
+      file: file.value, target: target.value, spoken: spoken.value, quality: quality.value, translator: translator.value, range: range.value, engine, tracks,
       resume: pendingResume, onProgress: (p) => { progress.value = p; if (job) spokenResult.value = job.spoken }, onEvent,
     })
     if (pendingResume) {
@@ -243,6 +255,7 @@ function onEvent(e: WorkerEvent) {
     case 'device': device.value = e.device; break
     case 'stage': stage.value = e.stage; break
     case 'file': files[e.file] = { loaded: e.loaded, total: e.total, done: e.done }; break
+    case 'translatorFallback': notice.value = t('translatorFallback'); break
     case 'detected': detected.value = { lang: e.lang, confident: e.confident }; spokenResult.value = e.lang; break
     case 'windowResult': markConfirmed(); break
   }
@@ -290,6 +303,7 @@ const stages = ['preparing', 'loading', 'listening', 'translating'] as const
 const stageLabel = (s: string) => t('stage' + s[0]!.toUpperCase() + s.slice(1))
 const needsTranslate = computed(() => wantsNllb.value)
 const mb = (n: number) => (n / 1048576).toFixed(1)
+const shownFiles = computed(() => Object.entries(files).filter(([, f]) => stage.value === 'loading' || !f.done))
 const spokenName = computed(() => (detected.value ? getLanguage(detected.value.lang).native : ''))
 const fraction = computed(() => (progress.value.total ? Math.min(1, progress.value.done / progress.value.total) : 0))
 const progressLine = computed(() => {
@@ -297,6 +311,7 @@ const progressLine = computed(() => {
   if (!p.total) return ''
   return t('progressText', { done: formatClock(p.done), total: formatClock(p.total) })
 })
+const speedLine = computed(() => (progress.value.speed ? t('speedLine', { x: progress.value.speed.toFixed(1) }) : ''))
 const etaLine = computed(() => (progress.value.eta === null ? t('etaUnknown') : t('etaLeft', { eta: formatClock(progress.value.eta) })))
 watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.documentElement.dir = uiDir.value }, { immediate: true })
 </script>
@@ -358,6 +373,24 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
         <small class="hint">{{ t('laptop') }}</small>
         <small class="hint" data-test="webgpu-tip">{{ t('webgpuTip') }}</small>
 
+        <label v-if="canBest" class="check" data-test="best-translation">
+          <input v-model="useBest" type="checkbox" data-test="best-translation-box" />
+          <span>{{ t('bestTranslation', { mb: transChoiceBestMb }) }}<small class="hint"> {{ t('bestTranslationHint') }}</small></span>
+        </label>
+
+        <fieldset class="range" data-test="range">
+          <legend>{{ t('rangeTitle') }}</legend>
+          <label>{{ t('rangeFrom') }}
+            <input v-model="rangeFrom" type="text" inputmode="numeric" dir="ltr" placeholder="0:00" data-test="range-from" :aria-invalid="!rangeResult.ok" />
+          </label>
+          <label>{{ t('rangeTo') }}
+            <input v-model="rangeTo" type="text" inputmode="numeric" dir="ltr" :placeholder="probe?.duration ? formatClock(probe.duration) : '1:30:00'" data-test="range-to" :aria-invalid="!rangeResult.ok" />
+          </label>
+          <small v-if="rangeError" class="error" data-test="range-error">{{ rangeError }}</small>
+          <small v-else-if="range" class="hint" data-test="range-note">{{ t('rangeNote', { a: formatClock(range.from), b: formatClock(range.to) }) }}</small>
+          <small v-else class="hint">{{ t('rangeHint') }}</small>
+        </fieldset>
+
         <div v-if="saved" class="resume" data-test="resume">
           <p>{{ saved.complete ? t('savedDone') : t('savedFound') }}</p>
           <button v-if="saved.complete" class="primary" data-test="open-saved" @click="openSaved">{{ t('openSaved') }}</button>
@@ -382,7 +415,7 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
           <button class="ghost" @click="phase = 'idle'">{{ t('cancel') }}</button>
         </div>
 
-        <button v-if="phase === 'idle'" class="primary" data-test="make" :disabled="!file" @click="begin(true)">{{ t('make') }}</button>
+        <button v-if="phase === 'idle'" class="primary" data-test="make" :disabled="!file || !rangeResult.ok" @click="begin(true)">{{ t('make') }}</button>
       </section>
 
       <section v-if="phase === 'running'" class="card progress" data-test="progress">
@@ -394,17 +427,17 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
         </ol>
         <p v-if="device" class="hint">{{ t('device', { d: t(device) }) }} · {{ t('keepOpen') }}</p>
         <p v-if="detected" class="hint" data-test="detected">{{ t(detected.confident ? 'detected' : 'detectedUnsure', { l: spokenName }) }}</p>
-        <div v-if="stage === 'loading'">
-          <div v-for="(f, name) in files" :key="name" class="file">
+        <div v-if="shownFiles.length" data-test="downloads">
+          <div v-for="[name, f] in shownFiles" :key="name" class="file">
             <span>{{ t('file', { f: String(name).split('/').pop() ?? '', a: mb(f.loaded), b: mb(f.total) }) }}</span>
             <progress :value="f.loaded" :max="f.total || 1" />
           </div>
-          <progress v-if="!Object.keys(files).length" />
         </div>
-        <template v-else>
+        <progress v-if="stage === 'loading' && !shownFiles.length" />
+        <template v-else-if="stage !== 'loading'">
           <progress v-if="progress.total" :value="fraction" max="1" data-test="bar" />
           <progress v-else />
-          <p v-if="progress.total" class="progress-text" data-test="progress-text">{{ progressLine }} · {{ etaLine }}</p>
+          <p v-if="progress.total" class="progress-text" data-test="progress-text">{{ progressLine }} · {{ etaLine }}<template v-if="speedLine"> · {{ speedLine }}</template></p>
         </template>
         <div class="bar">
           <button class="ghost" data-test="cancel" @click="cancel">{{ t('cancel') }}</button>
