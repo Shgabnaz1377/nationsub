@@ -1,0 +1,189 @@
+/**
+ * Turn raw Whisper chunks into readable subtitle cues:
+ * at most 2 lines, about 42 characters per line, 1 to 7 seconds each, no overlaps.
+ */
+export interface RawChunk {
+  text: string
+  /** [start, end] in seconds; end may be null for the last chunk */
+  timestamp: [number, number | null]
+}
+
+export interface Cue {
+  id: number
+  start: number
+  end: number
+  /** Lines joined by "\n" */
+  text: string
+}
+
+export interface SegmentOptions {
+  maxLineChars: number
+  maxLines: number
+  minDuration: number
+  maxDuration: number
+  /** merge neighbours only if the silence between them is at most this */
+  mergeGap: number
+}
+
+export const DEFAULT_SEGMENT_OPTIONS: SegmentOptions = {
+  maxLineChars: 42,
+  maxLines: 2,
+  minDuration: 1,
+  maxDuration: 7,
+  mergeGap: 0.6,
+}
+
+const EPS = 0.001
+
+/** Greedy word wrap into at most `maxLines` lines; balanced when it fits in two. */
+export function wrapText(text: string, maxLineChars = 42, maxLines = 2): string {
+  const words = text.replace(/\s+/g, ' ').trim().split(' ').filter(Boolean)
+  if (!words.length) return ''
+  const total = words.join(' ').length
+  if (total <= maxLineChars) return words.join(' ')
+  // Pick the split that gives the most balanced lines (2-line case), else greedy.
+  if (maxLines === 2 && total <= maxLineChars * 2 + 1) {
+    let best: [string, string] | null = null
+    let bestDiff = Infinity
+    for (let i = 1; i < words.length; i++) {
+      const a = words.slice(0, i).join(' ')
+      const b = words.slice(i).join(' ')
+      if (a.length > maxLineChars || b.length > maxLineChars) continue
+      const diff = Math.abs(a.length - b.length)
+      if (diff < bestDiff) {
+        bestDiff = diff
+        best = [a, b]
+      }
+    }
+    if (best) return best.join('\n')
+  }
+  const lines: string[] = []
+  let cur = ''
+  for (const w of words) {
+    if (cur && (cur + ' ' + w).length > maxLineChars) {
+      lines.push(cur)
+      cur = w
+    } else cur = cur ? cur + ' ' + w : w
+  }
+  if (cur) lines.push(cur)
+  return lines.join('\n')
+}
+
+/** Cut text into exactly n pieces (fewer if there are not enough words), at word boundaries. */
+function splitInto(text: string, n: number): string[] {
+  const words = text.split(' ')
+  n = Math.min(n, words.length)
+  if (n <= 1) return [text]
+  const out: string[] = []
+  const total = text.length
+  let cur: string[] = []
+  let used = 0
+  for (const w of words) {
+    const k = out.length + 1
+    const boundary = (total * k) / n
+    const next = used + w.length + (cur.length ? 1 : 0)
+    // close the current piece when it is closer to the boundary than it would be with this word
+    if (cur.length && k < n && Math.abs(used - boundary) < Math.abs(next - boundary)) {
+      out.push(cur.join(' '))
+      cur = []
+    }
+    used += w.length + (cur.length || out.length ? 1 : 0)
+    cur.push(w)
+  }
+  if (cur.length) out.push(cur.join(' '))
+  return out
+}
+
+interface Piece {
+  start: number
+  end: number
+  text: string
+}
+
+export function buildCues(chunks: RawChunk[], options: Partial<SegmentOptions> = {}): Cue[] {
+  const o = { ...DEFAULT_SEGMENT_OPTIONS, ...options }
+  const limit = o.maxLineChars * o.maxLines
+
+  // 1. Normalise: clean text, fix missing/invalid ends, drop empties, sort.
+  let pieces: Piece[] = chunks
+    .map((c) => ({
+      start: Math.max(0, c.timestamp[0] ?? 0),
+      end: c.timestamp[1] ?? NaN,
+      text: c.text.replace(/\s+/g, ' ').trim(),
+    }))
+    .filter((p) => p.text.length > 0)
+    .sort((a, b) => a.start - b.start)
+  pieces = pieces.map((p, i) => {
+    const next = pieces[i + 1]
+    let end = p.end
+    if (!Number.isFinite(end) || end <= p.start) end = next ? next.start : p.start + o.minDuration
+    if (next && end > next.start) end = Math.max(p.start + EPS, next.start)
+    return { ...p, end }
+  })
+
+  // 2. Split pieces that are too long (text or time).
+  const split: Piece[] = []
+  for (const p of pieces) {
+    const dur = p.end - p.start
+    const byText = Math.ceil(p.text.length / limit)
+    const byTime = Math.ceil(dur / o.maxDuration - EPS)
+    const n = Math.max(1, byText, byTime)
+    if (n === 1) {
+      split.push(p)
+      continue
+    }
+    const parts = splitInto(p.text, n)
+    const totalChars = parts.reduce((s, x) => s + x.length, 0)
+    let t = p.start
+    parts.forEach((txt, i) => {
+      const share = (txt.length / totalChars) * dur
+      const end = i === parts.length - 1 ? p.end : t + share
+      split.push({ start: t, end, text: txt })
+      t = end
+    })
+  }
+
+  // 3. Merge neighbours that are too short to read, when it still fits.
+  const merged: Piece[] = []
+  for (const p of split) {
+    const prev = merged[merged.length - 1]
+    if (
+      prev &&
+      (prev.end - prev.start < o.minDuration || p.end - p.start < o.minDuration) &&
+      p.start - prev.end <= o.mergeGap &&
+      (prev.text + ' ' + p.text).length <= limit &&
+      p.end - prev.start <= o.maxDuration
+    ) {
+      prev.end = p.end
+      prev.text = prev.text + ' ' + p.text
+    } else merged.push({ ...p })
+  }
+
+  // 4. Enforce minimum duration by extending into silence, never into the next cue.
+  merged.forEach((p, i) => {
+    const next = merged[i + 1]
+    const room = next ? next.start - p.start : Infinity
+    if (p.end - p.start < o.minDuration) p.end = p.start + Math.min(o.minDuration, room)
+    if (p.end - p.start > o.maxDuration) p.end = p.start + o.maxDuration
+  })
+
+  // 5. Wrap and number.
+  return merged.map((p, i) => ({
+    id: i + 1,
+    start: round3(p.start),
+    end: round3(p.end),
+    text: wrapText(p.text, o.maxLineChars, o.maxLines),
+  }))
+}
+
+const round3 = (n: number) => Math.round(n * 1000) / 1000
+
+/** Fix overlaps after the user edits times: each cue ends before the next begins. */
+export function resolveOverlaps(cues: Cue[]): Cue[] {
+  const sorted = [...cues].sort((a, b) => a.start - b.start)
+  return sorted.map((c, i) => {
+    const next = sorted[i + 1]
+    const end = next && c.end > next.start ? Math.max(c.start + EPS, next.start) : c.end
+    return { ...c, end: round3(end) }
+  })
+}

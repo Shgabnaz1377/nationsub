@@ -1,0 +1,199 @@
+import { ref, computed } from 'vue'
+import { matchBrowserLanguage } from './lib/languages'
+
+type Dict = Record<string, string>
+
+const en: Dict = {
+  tagline: 'Subtitles for any video, in the language you want.',
+  promise: 'Everything runs in your browser. Your video never leaves your computer: no server, no account, no cost.',
+  drop: 'Drop a video or audio file here, or click to choose',
+  dropHint: 'mp4, webm, mov, mkv (if your browser can play it), mp3, m4a, wav · up to 30 minutes',
+  subtitlesIn: 'Subtitles in',
+  spokenLang: 'Spoken language',
+  auto: 'Auto-detect',
+  quality: 'Quality',
+  fast: 'Fast',
+  better: 'Better',
+  betterHint: 'Recommended for Persian, where Fast is weak.',
+  make: 'Make subtitles',
+  cancel: 'Cancel',
+  device: 'Running on {d}',
+  webgpu: 'WebGPU (fast)',
+  wasm: 'WASM (works everywhere, slower)',
+  laptop: 'Works on a phone, but a laptop is much faster.',
+  stagePreparing: 'Preparing audio',
+  stageLoading: 'Loading models',
+  stageListening: 'Listening',
+  stageTranslating: 'Translating',
+  detected: 'Detected language: {l}',
+  detectedUnsure: 'Detected language: {l} (not sure: set it by hand if wrong)',
+  confirmTitle: 'Download models?',
+  confirmBody: 'The first time, your browser downloads these models. They are stored on your device, so the next run is instant and works offline.',
+  confirmTotal: 'Total: about {n} MB',
+  download: 'Download and continue',
+  settings: 'Settings',
+  clearModels: 'Clear downloaded models',
+  cleared: 'Downloaded models removed.',
+  interfaceLang: 'Interface language',
+  errDecode: 'This file could not be read by your browser. Please convert it to mp4 (H.264/AAC) and try again.',
+  errTooLong: 'This file is longer than 30 minutes. Please use a shorter clip.',
+  errEmpty: 'No audio was found in this file.',
+  errRun: 'Something went wrong: {m}',
+  cancelled: 'Cancelled.',
+  showing: 'Showing',
+  original: 'Original',
+  translated: 'Translated',
+  start: 'Start',
+  end: 'End',
+  text: 'Text',
+  downloadSrt: 'Download .srt',
+  downloadVtt: 'Download .vtt',
+  newFile: 'Choose another file',
+  editHint: 'Click a row to jump to it. Edits show on the video straight away.',
+  madeBy: 'Made by Shabnaz Ghaffari',
+  noSpeech: 'No speech was found in this file.',
+  file: '{f} · {a} / {b} MB',
+}
+
+const it: Dict = {
+  tagline: 'Sottotitoli per qualsiasi video, nella lingua che vuoi.',
+  promise: 'Tutto funziona nel tuo browser. Il video non lascia mai il tuo computer: nessun server, nessun account, nessun costo.',
+  drop: 'Trascina qui un video o un audio, oppure clicca per sceglierlo',
+  dropHint: 'mp4, webm, mov, mkv (se il browser lo legge), mp3, m4a, wav · fino a 30 minuti',
+  subtitlesIn: 'Sottotitoli in',
+  spokenLang: 'Lingua parlata',
+  auto: 'Rileva automaticamente',
+  quality: 'Qualità',
+  fast: 'Veloce',
+  better: 'Migliore',
+  betterHint: 'Consigliata per il persiano, dove “Veloce” è debole.',
+  make: 'Crea sottotitoli',
+  cancel: 'Annulla',
+  device: 'In esecuzione su {d}',
+  webgpu: 'WebGPU (veloce)',
+  wasm: 'WASM (funziona ovunque, più lento)',
+  laptop: 'Funziona anche su telefono, ma con un portatile è molto più veloce.',
+  stagePreparing: 'Preparazione audio',
+  stageLoading: 'Caricamento modelli',
+  stageListening: 'Ascolto',
+  stageTranslating: 'Traduzione',
+  detected: 'Lingua rilevata: {l}',
+  detectedUnsure: 'Lingua rilevata: {l} (non sicuro: impostala a mano se sbagliata)',
+  confirmTitle: 'Scaricare i modelli?',
+  confirmBody: 'La prima volta il browser scarica questi modelli. Restano sul tuo dispositivo, quindi la volta dopo è immediato e funziona offline.',
+  confirmTotal: 'Totale: circa {n} MB',
+  download: 'Scarica e continua',
+  settings: 'Impostazioni',
+  clearModels: 'Elimina i modelli scaricati',
+  cleared: 'Modelli scaricati eliminati.',
+  interfaceLang: 'Lingua dell’interfaccia',
+  errDecode: 'Il browser non riesce a leggere questo file. Convertilo in mp4 (H.264/AAC) e riprova.',
+  errTooLong: 'Questo file supera i 30 minuti. Usa una clip più breve.',
+  errEmpty: 'Nessun audio trovato in questo file.',
+  errRun: 'Qualcosa è andato storto: {m}',
+  cancelled: 'Annullato.',
+  showing: 'Mostra',
+  original: 'Originale',
+  translated: 'Tradotto',
+  start: 'Inizio',
+  end: 'Fine',
+  text: 'Testo',
+  downloadSrt: 'Scarica .srt',
+  downloadVtt: 'Scarica .vtt',
+  newFile: 'Scegli un altro file',
+  editHint: 'Clicca una riga per andare lì. Le modifiche si vedono subito sul video.',
+  madeBy: 'Creato da Shabnaz Ghaffari',
+  noSpeech: 'Nessun parlato trovato in questo file.',
+  file: '{f} · {a} / {b} MB',
+}
+
+const fa: Dict = {
+  tagline: 'زیرنویس برای هر ویدیو، به زبانی که می‌خواهید.',
+  promise: 'همه‌چیز در مرورگر شما اجرا می‌شود. ویدیو هرگز از رایانهٔ شما خارج نمی‌شود: بدون سرور، بدون حساب کاربری، بدون هزینه.',
+  drop: 'ویدیو یا فایل صوتی را اینجا رها کنید، یا برای انتخاب کلیک کنید',
+  dropHint: 'mp4، webm، mov، mkv (اگر مرورگر بخواند)، mp3، m4a، wav · تا ۳۰ دقیقه',
+  subtitlesIn: 'زیرنویس به',
+  spokenLang: 'زبان گفتار',
+  auto: 'تشخیص خودکار',
+  quality: 'کیفیت',
+  fast: 'سریع',
+  better: 'بهتر',
+  betterHint: 'برای فارسی پیشنهاد می‌شود؛ حالت «سریع» برای فارسی ضعیف است.',
+  make: 'ساخت زیرنویس',
+  cancel: 'لغو',
+  device: 'در حال اجرا روی {d}',
+  webgpu: 'WebGPU (سریع)',
+  wasm: 'WASM (همه‌جا کار می‌کند، کندتر)',
+  laptop: 'روی گوشی هم کار می‌کند، اما با لپ‌تاپ خیلی سریع‌تر است.',
+  stagePreparing: 'آماده‌سازی صدا',
+  stageLoading: 'بارگذاری مدل‌ها',
+  stageListening: 'گوش دادن',
+  stageTranslating: 'ترجمه',
+  detected: 'زبان تشخیص‌داده‌شده: {l}',
+  detectedUnsure: 'زبان تشخیص‌داده‌شده: {l} (مطمئن نیستم؛ اگر اشتباه است دستی انتخاب کنید)',
+  confirmTitle: 'مدل‌ها دانلود شوند؟',
+  confirmBody: 'بار اول مرورگر این مدل‌ها را دانلود می‌کند. روی دستگاه شما ذخیره می‌شوند، پس دفعهٔ بعد فوری است و بدون اینترنت هم کار می‌کند.',
+  confirmTotal: 'مجموع: حدود {n} مگابایت',
+  download: 'دانلود و ادامه',
+  settings: 'تنظیمات',
+  clearModels: 'پاک کردن مدل‌های دانلودشده',
+  cleared: 'مدل‌های دانلودشده پاک شدند.',
+  interfaceLang: 'زبان رابط',
+  errDecode: 'مرورگر نتوانست این فایل را بخواند. لطفاً آن را به mp4 (H.264/AAC) تبدیل کنید و دوباره امتحان کنید.',
+  errTooLong: 'این فایل بیش از ۳۰ دقیقه است. لطفاً کلیپ کوتاه‌تری انتخاب کنید.',
+  errEmpty: 'صدایی در این فایل پیدا نشد.',
+  errRun: 'مشکلی پیش آمد: {m}',
+  cancelled: 'لغو شد.',
+  showing: 'نمایش',
+  original: 'اصلی',
+  translated: 'ترجمه‌شده',
+  start: 'شروع',
+  end: 'پایان',
+  text: 'متن',
+  downloadSrt: 'دانلود .srt',
+  downloadVtt: 'دانلود .vtt',
+  newFile: 'انتخاب فایل دیگر',
+  editHint: 'روی یک سطر کلیک کنید تا ویدیو به آنجا برود. ویرایش‌ها بلافاصله روی ویدیو دیده می‌شوند.',
+  madeBy: 'ساختهٔ شبناز غفاری',
+  noSpeech: 'گفتاری در این فایل پیدا نشد.',
+  file: '{f} · {a} / {b} مگابایت',
+}
+
+export const UI_STRINGS: Record<string, Dict> = { en, it, fa }
+
+const STORAGE_KEY = 'nationsub:ui'
+
+function initial(): string {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY)
+    if (saved && saved in UI_STRINGS) return saved
+  } catch {
+    /* storage unavailable */
+  }
+  const langs = typeof navigator !== 'undefined' ? [...(navigator.languages ?? []), navigator.language] : []
+  for (const l of langs) {
+    const m = matchBrowserLanguage(l)
+    if (m && m in UI_STRINGS) return m
+  }
+  return 'en'
+}
+
+export const uiLang = ref(initial())
+
+export function setUiLang(code: string) {
+  if (!(code in UI_STRINGS)) return
+  uiLang.value = code
+  try {
+    localStorage.setItem(STORAGE_KEY, code)
+  } catch {
+    /* ignore */
+  }
+}
+
+export function translate(lang: string, key: string, vars: Record<string, string | number> = {}): string {
+  const s = UI_STRINGS[lang]?.[key] ?? UI_STRINGS.en![key] ?? key
+  return s.replace(/\{(\w+)\}/g, (_, k: string) => String(vars[k] ?? ''))
+}
+
+export const t = (key: string, vars: Record<string, string | number> = {}) => translate(uiLang.value, key, vars)
+export const uiDir = computed(() => (uiLang.value === 'fa' ? 'rtl' : 'ltr'))
