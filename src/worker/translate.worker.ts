@@ -2,11 +2,11 @@
 import { AutoModelForCausalLM, AutoTokenizer, env, pipeline } from '@huggingface/transformers'
 import ortWasm from '../../node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.asyncify.wasm?url'
 import ortMjs from '../../node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.asyncify.mjs?url'
-import { MODEL_HOST, translatorChoice, type TranslatorChoice } from '../lib/config'
-import { detectCaps } from '../lib/device'
+import { MODEL_HOST, type TranslatorChoice } from '../lib/config'
 import { revisionOf } from '../lib/mirror'
 import { getLanguage, toNllb } from '../lib/languages'
 import type { TranslateRequest, TranslatorRequest, TranslatorStart, WorkerEvent } from '../lib/protocol'
+import { TranslatorUnavailableError, choiceLabel, loadFirstWorking } from '../lib/translatorChain'
 
 env.remoteHost = MODEL_HOST
 env.allowLocalModels = false
@@ -17,6 +17,11 @@ const post = (e: WorkerEvent) => self.postMessage(e)
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Translate = (spoken: string, target: string, texts: string[]) => Promise<string[]>
+/** a loaded translator, with a way to free its memory */
+interface Loaded {
+  translate: Translate
+  dispose(): Promise<void>
+}
 let cfg: TranslatorStart | null = null
 let impl: Translate | null = null
 
@@ -25,9 +30,9 @@ function progressCb(p: { status: string; file?: string; loaded?: number; total?:
     post({ type: 'file', file: p.file, loaded: p.loaded ?? 0, total: p.total ?? 0, done: p.status === 'done' })
 }
 
-async function loadNllb(choice: TranslatorChoice): Promise<Translate> {
+async function loadNllb(choice: TranslatorChoice): Promise<Loaded> {
   const nllb: any = await pipeline('translation', choice.id, { device: choice.device, dtype: choice.dtype as any, revision: revisionOf(choice.id), progress_callback: progressCb })
-  return async (spoken, target, texts) => {
+  const translate: Translate = async (spoken, target, texts) => {
     const out: string[] = []
     // ONE piece per call. Batched calls (several pieces padded together) make NLLB keep talking after the
     // real translation, in other languages ("Ciao. Pozdro. Witaj. Wir werden..."): measured on the real model
@@ -45,13 +50,14 @@ async function loadNllb(choice: TranslatorChoice): Promise<Translate> {
     }
     return out
   }
+  return { translate, dispose: async () => { await nllb.dispose?.() } }
 }
 
 /** TranslateGemma: a chat-style translator. One piece at a time (greedy), prompt built by the model's own chat template. */
-async function loadGemma(choice: TranslatorChoice): Promise<Translate> {
+async function loadGemma(choice: TranslatorChoice): Promise<Loaded> {
   const tokenizer: any = await AutoTokenizer.from_pretrained(choice.id, { revision: revisionOf(choice.id), progress_callback: progressCb })
   const model: any = await AutoModelForCausalLM.from_pretrained(choice.id, { device: choice.device, dtype: choice.dtype as any, revision: revisionOf(choice.id), progress_callback: progressCb })
-  return async (spoken, target, texts) => {
+  const translate: Translate = async (spoken, target, texts) => {
     const out: string[] = []
     for (const text of texts) {
       const inputs = tokenizer.apply_chat_template(
@@ -65,24 +71,29 @@ async function loadGemma(choice: TranslatorChoice): Promise<Translate> {
     }
     return out
   }
+  return { translate, dispose: async () => { await model.dispose?.() } }
 }
 
+/**
+ * Start the first translator of the plan that loads AND runs. Session creation can fail with out-of-memory
+ * ("Can't create a session ... std::bad_alloc") while the speech model is loaded: every failure is reported
+ * with its real reason, and the next (lighter) translator is tried.
+ */
 async function ensure(): Promise<Translate> {
   if (impl) return impl
   if (!cfg) throw new Error('translator not started')
-  const caps = await detectCaps()
-  const choice = translatorChoice(cfg.translator, caps)
-  try {
-    impl = choice.kind === 'gemma' ? await loadGemma(choice) : await loadNllb(choice)
-  } catch (e) {
-    if (choice.kind === 'gemma') {
-      // The big model failed to load (memory, network...): carry on with the standard translator.
-      post({ type: 'translatorFallback', reason: e instanceof Error ? e.message : String(e) })
-      impl = await loadNllb(translatorChoice('standard', caps))
-    } else if (choice.device === 'webgpu') {
-      impl = await loadNllb(translatorChoice('standard', { webgpu: false, f16: false }))
-    } else throw e
-  }
+  const { translator } = await loadFirstWorking<Loaded>(cfg.plan, {
+    load: (c) => (c.kind === 'gemma' ? loadGemma(c) : loadNllb(c)),
+    async smoke(t) {
+      // a translator that is created but cannot run (memory runs out on the first real call) is no use either
+      const r = await t.translate('en', 'it', ['Hello.'])
+      if (!r[0]?.trim()) throw new Error('it returned no text for a test sentence')
+    },
+    dispose: (t) => t.dispose(),
+    onFallback: ({ from, to, reason }) =>
+      post({ type: 'translatorFallback', reason, from: choiceLabel(from), fromKind: from.kind, fromDevice: from.device, to: to ? choiceLabel(to) : null }),
+  })
+  impl = translator.translate
   return impl
 }
 
@@ -97,5 +108,11 @@ self.onmessage = (e: MessageEvent<TranslatorRequest>) => {
     cfg = e.data
     return
   }
-  run(e.data).catch((err: unknown) => post({ type: 'error', message: err instanceof Error ? err.message : String(err) }))
+  run(e.data).catch((err: unknown) =>
+    post(
+      err instanceof TranslatorUnavailableError
+        ? { type: 'error', message: err.message, code: 'translatorUnavailable', reasons: err.reasons }
+        : { type: 'error', message: err instanceof Error ? err.message : String(err) },
+    ),
+  )
 }

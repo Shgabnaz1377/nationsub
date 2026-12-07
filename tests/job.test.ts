@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { Engine } from '../src/lib/engine'
 import { SubtitleJob, type Progress, type Tracks } from '../src/lib/job'
+import { TranslatorUnavailableError } from '../src/lib/translatorChain'
 import type { WindowRequest } from '../src/lib/protocol'
 import { resumeStore } from '../src/lib/resumeStore'
 import type { AudioSource } from '../src/lib/source'
@@ -57,6 +58,12 @@ function fakeEngine(opts: { asrDelay?: number; trDelay?: number } = {}): Fake {
       if (dead) throw new Error('cancelled')
       f.log.push(`tr-end ${texts[0]}`)
       return texts.map((t) => `T:${t}`)
+    },
+    releaseSpeech() {
+      f.log.push('speech released')
+    },
+    restartTranslator() {
+      f.log.push('translator restarted')
     },
     cancel() {
       dead = true
@@ -362,5 +369,86 @@ describe('"no speech" says why, and an unreadable file is an error', () => {
     const job = make(fakeEngine(), tracks(), {}, 5 * 26)
     ;(job as unknown as { o: { openSource: unknown } }).o.openSource = async () => ({ mode: 'stream', duration: 130, dispose: () => undefined, async *windows() { /* nothing comes out */ } })
     await expect(job.run()).rejects.toMatchObject({ code: 'noAudio' })
+  })
+})
+
+const BAD_ALLOC = "NLLB q4f16 on WebGPU: Can't create a session. ERROR_CODE: 6, ERROR_MESSAGE: std::bad_alloc"
+
+describe('the translator session cannot be created next to the speech model (the field failure: std::bad_alloc)', () => {
+  /** translate() refuses while the speech model is loaded; it works once the engine has released it */
+  function memoryTight(opts: { stillFailsAfterRelease?: boolean } = {}) {
+    const f = fakeEngine({ asrDelay: 2, trDelay: 2 })
+    let speechLoaded = true
+    f.engine.releaseSpeech = () => { speechLoaded = false; f.log.push('speech released') }
+    const base = f.engine.translate
+    f.engine.translate = async (spoken, texts) => {
+      if (speechLoaded || opts.stillFailsAfterRelease) {
+        f.log.push('translate refused')
+        throw new TranslatorUnavailableError([BAD_ALLOC])
+      }
+      return base(spoken, texts)
+    }
+    return { f, loaded: () => speechLoaded }
+  }
+
+  it('every cue still gets its English: transcribe first, release the speech model, then translate', async () => {
+    const { f } = memoryTight()
+    const t = tracks()
+    let deferred = 0
+    const job = make(f, t, { onDefer: () => deferred++ }, 8 * 26)
+    expect(await job.run()).toBe('done')
+    expect(deferred).toBe(1)
+    expect(t.original).toHaveLength(8)
+    expect(t.original.map((c) => c.translation)).toEqual(Array.from({ length: 8 }, (_, k) => `T:w${k}`)) // none empty
+    // the order that matters: all transcription done, THEN the speech model is released, THEN translation
+    const rel = f.log.indexOf('speech released')
+    expect(rel).toBeGreaterThan(-1)
+    expect(f.log.slice(0, rel).filter((l) => l.startsWith('asr-end'))).toHaveLength(8)
+    expect(f.log.slice(rel).filter((l) => l.startsWith('asr-start'))).toHaveLength(0) // Whisper is not used after release
+    expect(f.log.indexOf('tr-start w0')).toBeGreaterThan(rel)
+  })
+
+  it('stops asking a translator that said no: one refusal, not one per window', async () => {
+    const { f } = memoryTight()
+    await make(f, tracks(), {}, 8 * 26).run()
+    expect(f.log.filter((l) => l === 'translate refused')).toHaveLength(1)
+  })
+
+  it('reports progress of the translation phase', async () => {
+    const { f } = memoryTight()
+    const seen: number[] = []
+    await make(f, tracks(), { onProgress: (p) => p.translating && seen.push(p.translating.done) }, 8 * 26).run()
+    expect(seen.at(-1)).toBe(8)
+  })
+
+  it('if no translator starts even with the memory free, the REAL error is thrown (never "no speech") and the transcript is kept', async () => {
+    const { f } = memoryTight({ stillFailsAfterRelease: true })
+    const t = tracks()
+    const job = make(f, t, {}, 5 * 26)
+    const err = await job.run().catch((e) => e)
+    expect(err).toBeInstanceOf(TranslatorUnavailableError)
+    expect(err.message).toContain('std::bad_alloc')
+    expect(t.original).toHaveLength(5) // the Persian is still there
+    const rec = await resumeStore.get(job.key!)
+    expect(rec!.original).toHaveLength(5) // and saved: a later run translates the missing lines
+  })
+
+  it('a later run translates only the lines that are still missing', async () => {
+    const { f } = memoryTight({ stillFailsAfterRelease: true })
+    const job1 = make(f, tracks(), {}, 5 * 26)
+    await job1.run().catch(() => undefined)
+    const rec = await resumeStore.get(job1.key!)
+    const f2 = fakeEngine({ asrDelay: 1, trDelay: 1 })
+    const t2 = tracks()
+    await make(f2, t2, { resume: rec }, 5 * 26).run()
+    expect(t2.original.map((c) => c.translation)).toEqual(Array.from({ length: 5 }, (_, k) => `T:w${k}`))
+  })
+
+  it('a worker that is fine is untouched: no deferral, speech model never released', async () => {
+    const f = fakeEngine()
+    let deferred = 0
+    await make(f, tracks(), { onDefer: () => deferred++ }, 4 * 26).run()
+    expect(deferred).toBe(0)
+    expect(f.log).not.toContain('speech released')
   })
 })

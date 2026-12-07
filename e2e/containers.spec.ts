@@ -89,3 +89,49 @@ test.describe('"no speech" is only ever shown for real silence', () => {
     expect(msg).not.toContain('No speech')
   })
 })
+
+test.describe('the translator cannot start next to the speech model (std::bad_alloc in the field)', () => {
+  test.setTimeout(120_000)
+
+  test('English still arrives on every line: transcribe, release the speech model, translate', async ({ page }) => {
+    await page.addInitScript(() => { window.__mockTranslatorNeedsRoom = true })
+    await page.goto('./')
+    await T(page, 'file').setInputFiles(await longWav(4 * 60))
+    await expect(T(page, 'duration')).toHaveText('4:00')
+    await T(page, 'spoken').selectOption('fa')
+    await T(page, 'target').selectOption('it')
+    await T(page, 'make').click()
+    await T(page, 'confirm-go').click()
+    await expect(T(page, 'new-file')).toBeVisible({ timeout: 90_000 })
+    // every cue has its translation, none empty
+    await T(page, 'view-translated').click()
+    const texts = await T(page, 'row-text').evaluateAll((els) => els.map((e) => (e as HTMLTextAreaElement).value))
+    expect(texts.length).toBeGreaterThan(20)
+    expect(texts.filter((x) => !x.trim())).toEqual([])
+    // the order of events: refused once, the speech model released, then translations
+    const ev = await page.evaluate(() => window.__mockEvents ?? [])
+    expect(ev.filter((e) => e === 'translate refused')).toHaveLength(1)
+    expect(ev.indexOf('speech released')).toBeGreaterThan(ev.indexOf('translate refused'))
+    expect(ev.indexOf('translate ok')).toBeGreaterThan(ev.indexOf('speech released'))
+    // and it was said out loud, not hidden
+    await expect(T(page, 'notice')).toBeVisible()
+    // what failed is remembered, so next time the heavy WebGPU translator is not tried (and re-downloaded)
+    expect(await page.evaluate(() => localStorage.getItem('nationsub:avoidTranslators'))).toContain('nllbWebgpu')
+  })
+
+  test('if no translator can start at all, the real error is shown (not "no speech") and the Persian stays', async ({ page }) => {
+    await page.addInitScript(() => { window.__mockTranslatorDead = true })
+    await page.goto('./')
+    await T(page, 'file').setInputFiles(await longWav(3 * 60))
+    await expect(T(page, 'duration')).toHaveText('3:00')
+    await T(page, 'spoken').selectOption('fa')
+    await T(page, 'target').selectOption('it')
+    await T(page, 'make').click()
+    await T(page, 'confirm-go').click()
+    await expect(T(page, 'error')).toBeVisible({ timeout: 90_000 })
+    const msg = await T(page, 'error').innerText()
+    expect(msg).toContain('std::bad_alloc')
+    expect(msg).not.toContain('No speech')
+    expect(await T(page, 'row').count()).toBeGreaterThan(5) // the transcript is kept and shown
+  })
+})

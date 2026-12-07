@@ -1,5 +1,6 @@
 import type { Engine } from './engine'
 import type { WindowResult, WorkerEvent } from './protocol'
+import { TranslatorUnavailableError } from './translatorChain'
 import { keepChunks } from './windows'
 
 declare global {
@@ -14,6 +15,12 @@ declare global {
     __mockEmpty?: boolean
     /** mock-only: the worker reports an error event while carrying on */
     __mockWorkerError?: string
+    /** mock-only: the translator cannot start while the speech model is loaded (it works after releaseSpeech) */
+    __mockTranslatorNeedsRoom?: boolean
+    /** mock-only: the translator can never start */
+    __mockTranslatorDead?: boolean
+    /** mock-only: log of what the engine was asked, in order */
+    __mockEvents?: string[]
   }
 }
 
@@ -23,6 +30,8 @@ export function createMockEngine(): Engine {
   let rejectors: Array<(e: Error) => void> = []
   let cfg = { spoken: 'en' }
   let translatorTarget = 'en'
+  let speechLoaded = false
+  const note = (s: string) => (window.__mockEvents ??= []).push(s)
   let emitEvent: (e: WorkerEvent) => void = () => undefined
   const later = <T>(ms: number, fn: () => T) =>
     new Promise<T>((resolve, reject) => {
@@ -32,6 +41,8 @@ export function createMockEngine(): Engine {
   return {
     async start(req, onEvent) {
       window.__mockLog = []
+      window.__mockEvents = []
+      speechLoaded = true
       window.__mockTranslateCalls = 0
       const unsure = req.spoken === 'auto' && !!window.__mockUnsure
       cfg = { spoken: req.spoken === 'auto' ? (unsure ? (req.fallbackSpoken ?? 'en') : 'en') : req.spoken }
@@ -62,7 +73,20 @@ export function createMockEngine(): Engine {
     },
     translate(_spoken, texts) {
       window.__mockTranslateCalls = (window.__mockTranslateCalls ?? 0) + 1
+      if (window.__mockTranslatorDead || (window.__mockTranslatorNeedsRoom && speechLoaded)) {
+        note('translate refused')
+        emitEvent({ type: 'translatorFallback', reason: "Can't create a session. ERROR_CODE: 6, ERROR_MESSAGE: std::bad_alloc", from: 'NLLB 4-bit on WebGPU', fromKind: 'nllb', fromDevice: 'webgpu', to: 'NLLB int8 on WASM' })
+        return Promise.reject(new TranslatorUnavailableError(["NLLB q4f16 on WebGPU: Can't create a session. ERROR_CODE: 6, ERROR_MESSAGE: std::bad_alloc", "NLLB q8 on WASM: Can't create a session. ERROR_CODE: 6, ERROR_MESSAGE: std::bad_alloc"]))
+      }
+      note('translate ok')
       return later(40, () => texts.map((t) => `${translatorTarget === 'fa' ? 'سلام' : 'Hello again'} ${t}`))
+    },
+    releaseSpeech() {
+      speechLoaded = false
+      note('speech released')
+    },
+    restartTranslator() {
+      note('translator restarted')
     },
     cancel() {
       timers.forEach(clearTimeout)

@@ -67,13 +67,34 @@ export const bestTranslatorAvailable = (caps: DeviceCaps) => caps.webgpu && caps
  * best:     TranslateGemma 4B (4-bit, fp16) on WebGPU. There is no transformers.js-compatible
  *           quantized NLLB 1.3B/3.3B on the Hub, so this is the strongest model that works.
  */
-export function translatorChoice(translator: Translator, caps: DeviceCaps): TranslatorChoice {
-  if (translator === 'best' && bestTranslatorAvailable(caps))
-    return { kind: 'gemma', id: GEMMA_MODEL.id, dtype: 'q4f16', device: 'webgpu', approxMB: GEMMA_MODEL.approxMB }
-  if (bestTranslatorAvailable(caps))
-    return { kind: 'nllb', id: NLLB_MODEL.id, dtype: { encoder_model: 'q4f16', decoder_model_merged: 'q4f16' }, device: 'webgpu', approxMB: 1254 }
-  return { kind: 'nllb', id: NLLB_MODEL.id, dtype: { encoder_model: 'q8', decoder_model_merged: 'q8' }, device: 'wasm', approxMB: NLLB_MODEL.approxMB }
+/** What failed on this computer before (remembered, so a heavy model is not tried and re-downloaded on every run). */
+export interface AvoidList {
+  /** the WebGPU NLLB (4-bit) could not start (out of memory) */
+  nllbWebgpu?: boolean
+  /** TranslateGemma could not start */
+  gemma?: boolean
 }
+
+/**
+ * Translators to try, in order. The last one (NLLB int8 on WASM) works almost everywhere and is always there.
+ *   best:     TranslateGemma (WebGPU) -> NLLB 4-bit (WebGPU) -> NLLB int8 (WASM)
+ *   standard: NLLB 4-bit (WebGPU) -> NLLB int8 (WASM)
+ */
+export function translatorPlan(translator: Translator, caps: DeviceCaps, avoid: AvoidList = {}): TranslatorChoice[] {
+  const plan: TranslatorChoice[] = []
+  if (translator === 'best' && bestTranslatorAvailable(caps) && !avoid.gemma)
+    plan.push({ kind: 'gemma', id: GEMMA_MODEL.id, dtype: 'q4f16', device: 'webgpu', approxMB: GEMMA_MODEL.approxMB })
+  if (bestTranslatorAvailable(caps) && !avoid.nllbWebgpu)
+    plan.push({ kind: 'nllb', id: NLLB_MODEL.id, dtype: { encoder_model: 'q4f16', decoder_model_merged: 'q4f16' }, device: 'webgpu', approxMB: 1254 })
+  plan.push({ kind: 'nllb', id: NLLB_MODEL.id, dtype: { encoder_model: 'q8', decoder_model_merged: 'q8' }, device: 'wasm', approxMB: NLLB_MODEL.approxMB })
+  return plan
+}
+
+/** The first translator to try (what the start dialog lists). */
+export function translatorChoice(translator: Translator, caps: DeviceCaps, avoid: AvoidList = {}): TranslatorChoice {
+  return translatorPlan(translator, caps, avoid)[0]!
+}
+
 
 /**
  * Whisper's own "translate" task is NOT used: it produced nonsense and repetition loops.

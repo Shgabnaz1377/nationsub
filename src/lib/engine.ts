@@ -1,5 +1,6 @@
 import type { StartRequest, TranslatorStart, WindowRequest, WindowResult, WorkerEvent } from './protocol'
 import { createMockEngine } from './mockEngine'
+import { TranslatorUnavailableError } from './translatorChain'
 
 export interface Engine {
   /** Speech worker: loads Whisper; resolves when ready. */
@@ -10,6 +11,10 @@ export interface Engine {
   startTranslator(req: TranslatorStart, onEvent: (e: WorkerEvent) => void): void
   /** Translation worker: translate short pieces (spoken language -> subtitle language). */
   translate(spoken: string, texts: string[]): Promise<string[]>
+  /** Free the speech model's memory (ends the speech worker). Used when speech and translation do not fit together. */
+  releaseSpeech(): void
+  /** Start the translation worker afresh on the next translate() (clean memory), keeping its settings. */
+  restartTranslator(): void
   /** Stop everything immediately; pending promises reject with 'cancelled'. */
   cancel(): void
 }
@@ -43,7 +48,14 @@ export function createEngine(): Engine {
       if (ev.type === 'translated') {
         translations.get(ev.id)?.resolve(ev.texts)
         translations.delete(ev.id)
-      } else if (ev.type === 'error') failAll(ev.message)
+      } else if (ev.type === 'error') {
+        if (ev.code === 'translatorUnavailable') {
+          // not a crash: no translator fits. Only the pending translations fail, with the real reasons.
+          const err = new TranslatorUnavailableError(ev.reasons ?? [ev.message])
+          translations.forEach((d) => d.reject(err))
+          translations.clear()
+        } else failAll(ev.message)
+      }
       onEvent(ev)
     }
     tr.onerror = (e) => failAll(e.message || 'Translation worker failed')
@@ -90,6 +102,18 @@ export function createEngine(): Engine {
         translations.set(id, { resolve, reject })
         tr.postMessage({ type: 'translate', id, spoken, texts })
       })
+    },
+    releaseSpeech() {
+      asr?.terminate()
+      asr = null
+      pending?.reject(new Error('cancelled'))
+      pending = null
+    },
+    restartTranslator() {
+      tr?.terminate()
+      tr = null
+      translations.forEach((d) => d.reject(new Error('cancelled')))
+      translations.clear()
     },
     cancel() {
       asr?.terminate()

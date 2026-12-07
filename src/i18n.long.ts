@@ -1,6 +1,9 @@
 /** Strings added for full-length movies (v1.1). They override same-named keys in i18n.ts. */
 export const longStrings: Record<'en' | 'it' | 'fa', Record<string, string>> = {
   en: {
+    translatorFellBack: '{from} could not start on this computer ({why}). Using {to} instead.',
+    translatorDeferred: 'Not enough memory to keep the speech and translation models together: transcribing first, then translating the lines.',
+    translatingLines: 'Translating the lines: {a} of {b}',
     errNoAudio: 'No sound could be read from this part of the file. Try From 0:00, or convert the film to mp4 with AAC audio.',
     noSpeechIn: 'No speech was found between {a} and {b}.',
     noSpeechDetail: '({n} pieces checked: {s} silent, {e} with no text.)',
@@ -55,6 +58,9 @@ export const longStrings: Record<'en' | 'it' | 'fa', Record<string, string>> = {
     keepOpen: 'Keep this tab open while it runs.',
   },
   it: {
+    translatorFellBack: '{from} non è partito su questo computer ({why}). Uso {to}.',
+    translatorDeferred: 'Memoria insufficiente per tenere insieme i modelli di ascolto e di traduzione: prima trascrivo, poi traduco le righe.',
+    translatingLines: 'Traduzione delle righe: {a} di {b}',
     errNoAudio: 'Non è stato possibile leggere audio da questa parte del file. Prova Da 0:00, oppure converti il film in mp4 con audio AAC.',
     noSpeechIn: 'Nessun parlato trovato tra {a} e {b}.',
     noSpeechDetail: '({n} pezzi controllati: {s} silenziosi, {e} senza testo.)',
@@ -109,6 +115,9 @@ export const longStrings: Record<'en' | 'it' | 'fa', Record<string, string>> = {
     keepOpen: 'Tieni aperta questa scheda durante l’esecuzione.',
   },
   fa: {
+    translatorFellBack: '{from} روی این رایانه شروع نشد ({why}). به‌جای آن از {to} استفاده می‌شود.',
+    translatorDeferred: 'حافظه برای نگه داشتن هم‌زمان مدل‌های گوش دادن و ترجمه کافی نیست: ابتدا رونویسی، سپس ترجمهٔ سطرها.',
+    translatingLines: 'ترجمهٔ سطرها: {a} از {b}',
     errNoAudio: 'از این بخش فایل صدایی خوانده نشد. «از ۰:۰۰» را امتحان کنید یا فیلم را با صدای AAC به mp4 تبدیل کنید.',
     noSpeechIn: 'بین {a} و {b} گفتاری پیدا نشد.',
     noSpeechDetail: '({n} تکه بررسی شد: {s} ساکت، {e} بدون متن.)',

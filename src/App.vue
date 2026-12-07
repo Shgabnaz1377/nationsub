@@ -6,7 +6,7 @@ import Logo from './components/Logo.vue'
 import { t, uiLang, setUiLang, uiDir, UI_STRINGS } from './i18n'
 import { LANGUAGES, getLanguage, isRtl } from './lib/languages'
 import { AudioDecodeError } from './lib/audio'
-import { bestTranslatorAvailable, defaultQuality, needsNllb, translatorChoice, whisperChoice, type DeviceCaps, type Quality, type Translator } from './lib/config'
+import { bestTranslatorAvailable, defaultQuality, needsNllb, translatorChoice, translatorPlan, whisperChoice, type AvoidList, type DeviceCaps, type Quality, type Translator } from './lib/config'
 import { detectCaps } from './lib/device'
 import { resolveOverlaps, type Cue } from './lib/segments'
 import { downloadName, toSrt, toVtt } from './lib/subtitles'
@@ -119,10 +119,19 @@ watch(() => tracks.original, () => {
 // ---- models / estimate for the confirm dialog
 const choice = computed(() => whisperChoice(quality.value, caps.value))
 const wantsNllb = computed(() => needsNllb(spoken.value, target.value))
+// translators that failed on this computer before (out of memory) are not tried, nor re-downloaded, again
+const AVOID_KEY = 'nationsub:avoidTranslators'
+const avoid = ref<AvoidList>((() => { try { return JSON.parse(localStorage.getItem(AVOID_KEY) ?? '{}') as AvoidList } catch { return {} } })())
+function rememberFailure(kind: 'nllb' | 'gemma', device: 'webgpu' | 'wasm') {
+  if (kind === 'gemma') avoid.value = { ...avoid.value, gemma: true }
+  else if (device === 'webgpu') avoid.value = { ...avoid.value, nllbWebgpu: true }
+  try { localStorage.setItem(AVOID_KEY, JSON.stringify(avoid.value)) } catch { /* ignore */ }
+}
 const transChoiceBestMb = computed(() => translatorChoice('best', caps.value).approxMB)
 const canBest = computed(() => quality.value === 'better' && bestTranslatorAvailable(caps.value) && wantsNllb.value)
 const translator = computed<Translator>(() => (canBest.value && useBest.value ? 'best' : 'standard'))
-const transChoice = computed(() => translatorChoice(translator.value, caps.value))
+const transPlan = computed(() => translatorPlan(translator.value, caps.value, avoid.value))
+const transChoice = computed(() => transPlan.value[0]!)
 const modelList = computed(() => {
   const list = [{ name: choice.value.id, mb: choice.value.approxMB }]
   if (wantsNllb.value) list.push({ name: transChoice.value.id, mb: transChoice.value.approxMB })
@@ -249,7 +258,7 @@ async function go() {
   void acquireWakeLock()
   if (!job || pendingResume) {
     job = new SubtitleJob({
-      file: file.value, target: target.value, spoken: spoken.value, fallbackSpoken: lastSpoken(), quality: quality.value, translator: translator.value, range: range.value, engine, tracks,
+      file: file.value, target: target.value, spoken: spoken.value, fallbackSpoken: lastSpoken(), quality: quality.value, translator: translator.value, translatorPlan: transPlan.value, onDefer: () => { notice.value = t('translatorDeferred') }, range: range.value, engine, tracks,
       resume: pendingResume, onProgress: (p) => { progress.value = p; if (job) spokenResult.value = job.spoken }, onEvent,
     })
     if (pendingResume) {
@@ -295,7 +304,10 @@ function onEvent(e: WorkerEvent) {
     case 'device': device.value = e.device; break
     case 'stage': stage.value = e.stage; break
     case 'file': files[e.file] = { loaded: e.loaded, total: e.total, done: e.done }; break
-    case 'translatorFallback': notice.value = t('translatorFallback'); break
+    case 'translatorFallback':
+      rememberFailure(e.fromKind, e.fromDevice)
+      notice.value = e.to ? t('translatorFellBack', { from: e.from, to: e.to, why: e.reason.slice(0, 160) }) : t('translatorFallback')
+      break
     case 'error': lastWorkerError = e.message; break
     case 'detected': detected.value = { lang: e.lang, confident: e.confident, guess: e.guess, usedFallback: e.usedFallback }; spokenResult.value = e.lang; if (e.confident) rememberSpoken(e.lang); break
     case 'windowResult': markConfirmed(); break
@@ -349,7 +361,8 @@ function save(ext: 'srt' | 'vtt') {
 
 async function clearModels() {
   try { await caches.delete('transformers-cache') } catch { /* ignore */ }
-  try { Object.keys(localStorage).filter((k) => k.startsWith('nationsub:downloaded:')).forEach((k) => localStorage.removeItem(k)) } catch { /* ignore */ }
+  try { Object.keys(localStorage).filter((k) => k.startsWith('nationsub:downloaded:') || k === AVOID_KEY).forEach((k) => localStorage.removeItem(k)) } catch { /* ignore */ }
+  avoid.value = {}
   notice.value = t('cleared')
 }
 
@@ -515,7 +528,8 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
             <template v-else-if="stage !== 'loading'">
               <progress v-if="progress.total" :value="fraction" max="1" data-test="bar" />
               <progress v-else />
-              <p v-if="progress.total" class="progress-text" data-test="progress-text">{{ progressLine }} · {{ etaLine }}<template v-if="speedLine"> · {{ speedLine }}</template></p>
+              <p v-if="progress.translating" class="progress-text" data-test="translating-text">{{ t('translatingLines', { a: progress.translating.done, b: progress.translating.total }) }}</p>
+              <p v-else-if="progress.total" class="progress-text" data-test="progress-text">{{ progressLine }} · {{ etaLine }}<template v-if="speedLine"> · {{ speedLine }}</template></p>
             </template>
           </section>
 
