@@ -1,0 +1,90 @@
+import type { AssemblerState } from './assembler'
+import type { Quality } from './config'
+import type { Cue } from './segments'
+
+export interface ResumeRecord {
+  key: string
+  savedAt: number
+  /** first window that has NOT been done yet */
+  nextWindow: number
+  windowCount: number
+  duration: number
+  spoken: string
+  original: Cue[]
+  translated: Cue[] | null
+  asmOriginal: AssemblerState
+  asmTranslated: AssemblerState | null
+  complete: boolean
+}
+
+export interface KeyParts {
+  name: string
+  size: number
+  duration: number
+  target: string
+  quality: Quality
+}
+
+/** file name + size + duration + subtitle language + quality, as the brief asks. */
+export function resumeKey(p: KeyParts): string {
+  return [p.name, p.size, Math.round(p.duration), p.target, p.quality].join('|')
+}
+
+const DB = 'nationsub'
+const STORE = 'jobs'
+
+function open(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB, 1)
+    req.onupgradeneeded = () => req.result.createObjectStore(STORE, { keyPath: 'key' })
+    req.onsuccess = () => resolve(req.result)
+    req.onerror = () => reject(req.error)
+  })
+}
+
+async function tx<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  const db = await open()
+  try {
+    return await new Promise<T>((resolve, reject) => {
+      const t = db.transaction(STORE, mode)
+      const r = fn(t.objectStore(STORE))
+      r.onsuccess = () => resolve(r.result)
+      r.onerror = () => reject(r.error)
+    })
+  } finally {
+    db.close()
+  }
+}
+
+/** All functions swallow storage failures (private mode, blocked storage): resume is a bonus. */
+export const resumeStore = {
+  async get(key: string): Promise<ResumeRecord | null> {
+    try {
+      return ((await tx('readonly', (s) => s.get(key))) as ResumeRecord | undefined) ?? null
+    } catch {
+      return null
+    }
+  },
+  async put(rec: ResumeRecord): Promise<boolean> {
+    try {
+      await tx('readwrite', (s) => s.put(JSON.parse(JSON.stringify(rec))))
+      return true
+    } catch {
+      return false
+    }
+  },
+  async delete(key: string): Promise<void> {
+    try {
+      await tx('readwrite', (s) => s.delete(key))
+    } catch {
+      /* ignore */
+    }
+  },
+  async clear(): Promise<void> {
+    try {
+      await tx('readwrite', (s) => s.clear())
+    } catch {
+      /* ignore */
+    }
+  },
+}
