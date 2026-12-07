@@ -1,0 +1,25 @@
+name: Real-model check (manual)
+
+# Runs the real app with real model downloads (no mock) on generated English, Italian and Persian speech.
+# Headless Chromium has no WebGPU, so this checks the WASM path; the WebGPU path needs a real GPU (check by hand).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  real:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: sudo apt-get update && sudo apt-get install -y espeak-ng
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build
+      - run: node scripts/real-model-check.mjs

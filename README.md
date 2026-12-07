@@ -4,6 +4,31 @@ Subtitles for any video, in the language you want. **English, Italian and Persia
 
 Live: https://shgabnaz1377.github.io/nationsub/
 
+Version **1.3.0**. Everything below is also in `docs/CHANGELOG.md`.
+
+## How to use
+
+1. Open the site. A computer with **Chrome or Edge** is best: it has WebGPU, which is much faster. A phone works too, just slower.
+2. **Drop a video or audio file** on the page (mp4, mkv, mov, webm, mp3, m4a, wav). Whole films are fine, up to 4 hours; 2 to 5 GB is no problem.
+3. Choose **Subtitles in** (English, Italiano or فارسی). Leave the spoken language on *Auto-detect*, or set it by hand. For Persian, keep **Better** (it is chosen for you when the language is Persian or Auto).
+4. Optional: fill **From / To** to do only part of the film.
+5. Press **Make subtitles**. The first time, the page tells you which models will download and how big they are, and asks you to confirm. They are kept on your computer, so the next time it starts straight away.
+6. **Watch and edit while it works.** Subtitles appear on the video and in the list as each piece is finished. Click a row to jump there, change the text or the times, and switch between *Translated* and *Original*.
+7. **Download** `.srt` or `.vtt` (named `<film name>.<language>.srt`). You can download what is done so far at any time.
+8. You can stop with **Cancel** or close the tab. Open the same film again and the page offers *Continue from 1:12:30*; nothing is lost.
+
+## Long films
+
+A film is never loaded as a whole. The audio is read from your file in small pieces, so memory stays flat for any length (limit 4 hours). Keep the tab open and the computer awake while it runs (the page asks the screen to stay on where the browser allows it, and warns before the tab is closed). Progress is saved after every piece. The progress bar shows minutes done of the total and the time left, measured from the real speed. On a computer without WebGPU a 3-hour film can take many hours, and the start dialog says so with an estimate.
+
+## Only part of the film (From / To)
+
+Type a start and/or an end as `mm:ss` or `h:mm:ss` (for example *From* `4:30` to skip an advert, or *To* `15:00` to test the first quarter of an hour). On a phone keypad that has no colon, just type digits: `1500` means 15:00 and `13000` means 1:30:00. Only that part is processed; progress, the time left and saved progress count inside it, and the subtitle times stay those of the whole film.
+
+## On a phone
+
+The page fits any phone screen with no sideways scrolling (checked at 360, 390 and 412 px wide in portrait and 844 px wide in landscape). While you work, the video and the *Translated / Original* switch stay pinned at the top and the cue list scrolls underneath; the progress bar and *Cancel* stay in view; buttons are at least 44 px high; the text fields are 16 px so iPhones do not zoom in; long notes fold into one line you can tap. A laptop is still much faster.
+
 ## Privacy promise
 
 **Everything runs in your browser.** Your video never leaves your computer: there is no server, no account, no API key, no analytics. Your film is opened on your computer and read in small pieces; it is never uploaded. The only network traffic is the one-time download of the speech and translation models (from Hugging Face), and you are asked before it starts. The ONNX runtime and the Persian font are bundled with the site, so no CDN or Google Fonts call is made.
@@ -61,6 +86,18 @@ The mirror only redistributes unmodified copies, each release with its own `NOTI
 
 Because NLLB is non-commercial, NationSub (which uses it for every translation) must stay a non-commercial project.
 
+### If Hugging Face ever goes away
+
+In plain words: **a full copy of every model the app uses is kept on GitHub**, in this repository's *Releases* (one release per model, each with its licence notice). Every file was checked against its exact checksum when it was copied. The live app still loads from Hugging Face, because a web page is not allowed to read files straight from a GitHub Release (see above). If Hugging Face disappears, or is blocked where you are, you put the files back online yourself, once:
+
+1. **Download the five releases** (`models-whisper-base`, `models-whisper-small`, `models-whisper-large-v3-turbo`, `models-nllb-200-distilled-600m`, `models-translategemma-text-4b-it`): on the Releases page click each file, or with the GitHub command line: `gh release download models-whisper-base --repo Shgabnaz1377/nationsub --dir downloads/models-whisper-base` (repeat for each tag). About 7.6 GB in all (4.9 GB without the optional TranslateGemma).
+2. **Check and arrange them:** `npm run mirror:restore -- downloads models-site`. This checks every file's size and checksum against `mirror/models.json` and builds a folder `models-site/` in exactly the layout the app asks for (`<model>/resolve/<version>/<file>`), with a `_headers` file.
+3. **Upload `models-site/` to any static host that sends CORS headers**, meaning it answers with `Access-Control-Allow-Origin: *` (or at least allows `https://shgabnaz1377.github.io`). Cloudflare Pages and Netlify read the `_headers` file by themselves; on S3/R2-style storage add a CORS rule that allows GET from that address; a university or company web server can set the header in its configuration. A single file can be over 1 GB, so check the host allows that.
+4. **Point the app at it:** in `src/lib/config.ts` change `MODEL_HOST` to your address, for example `'https://models.example.org/'` (with the final slash), commit, and merge. The site redeploys by itself. Nothing else changes: the exact model versions are already in the file paths.
+5. **Check:** open the site, press F12, tab *Network*, make subtitles on a short clip, and see that the model files now come from your address.
+
+Keep the `NOTICE.txt` files with the copies and remember the licences below: NLLB is **non-commercial**.
+
 ## How long does a movie take?
 
 The confirm dialog shows a **rough guess** before the run (about 12x real time for Fast and 5x for Better on WebGPU, 1.5x and 0.5x on WASM, plus a third when translating). These are guesses, not measurements: speed varies a lot between computers. Once the run starts, the progress bar shows the speed it actually measures ("2.3× real time") and the time left.
@@ -80,10 +117,13 @@ v1.2 speed work: translation moved to WebGPU and into its own worker, overlappin
 npm install
 npm run dev        # http://localhost:5173/nationsub/
 npm run lint && npm run typecheck && npm test && npm run build
-npm run e2e        # Playwright smoke test with the worker mocked (no model downloads)
+npm run e2e        # Playwright smoke + phone tests with the worker mocked (no model downloads)
+npm run mirror:manifest   # refresh mirror/models.json after changing a model or precision in src/lib/config.ts (needs internet)
+npm run mirror:restore -- <downloaded releases> <output folder>   # see "If Hugging Face ever goes away"
+npm run vlc-pack   # rewrite docs/vlc-check/ (test video + subtitle files for the VLC check)
 ```
 
-CI runs lint, typecheck, Vitest, build and the Playwright smoke test (worker mocked, including a generated 2-hour file) on every PR; `main` is deployed to GitHub Pages by `.github/workflows/deploy.yml` (Vite base `/nationsub/`).
+CI runs lint, typecheck, Vitest, build and the Playwright tests (worker mocked, including a generated 2-hour file and the phone layouts) on every PR; `main` is deployed to GitHub Pages by `.github/workflows/deploy.yml` (Vite base `/nationsub/`). Two manual workflows exist in the Actions tab: *Mirror models to GitHub Releases* (fills the archive) and *Real-model check (manual)* (runs the real app with real models on generated English, Italian and Persian speech; the WASM path only, since the runner has no GPU).
 
 ## Next
 

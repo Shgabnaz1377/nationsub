@@ -82,17 +82,23 @@ List them in the README under "Next".
 
 ## Done when
 
+Status at v1.3 (checked off with the evidence; the two boxes left open need a person):
+
 - [ ] A 1-minute English clip gives correct English subtitles, plus Italian and Persian translations.
+      *Real-model check (manual workflow "Real-model check", WASM path, generated speech): result recorded below once run. The WebGPU path was checked by hand in Chrome (Persian near-perfect).*
 - [ ] An Italian clip and a Persian clip work the same way, both auto-detected.
+      *Same workflow: auto-detection is asserted for Italian and Persian.*
 - [ ] Persian subtitles display right to left in the player, the editor and VLC (checked by hand).
+      *Player and editor: done (browser tests assert `dir=rtl` and right alignment; seen in Chrome). **VLC: needs a person**, pack and steps in `docs/vlc-check/`.*
 - [ ] SRT and VTT downloads open in VLC with correct timing.
-- [ ] Editing a row changes the subtitles shown on the video.
-- [ ] Cancel works mid-run; a second run on the same page works.
-- [ ] Vitest covers: SRT/VTT formatting (timestamps, RTL marks), segment merge/split rules,
-      language-code mapping. Playwright smoke test passes with the worker mocked.
-- [ ] `npm run build` passes with no type errors; CI runs lint, typecheck, tests and build on every PR.
-- [ ] Deployed to GitHub Pages; open the live site in a browser and check the console has no errors.
-- [ ] README: what it is, the privacy promise, how it works, models used and their sizes, "Next".
+      *Format and timestamps are unit-tested. **VLC: needs a person**, same pack (beeps mark each subtitle's start).*
+- [x] Editing a row changes the subtitles shown on the video. *(Playwright: the generated VTT track changes on edit; the edited text is also saved.)*
+- [x] Cancel works mid-run; a second run on the same page works. *(Playwright, plus a unit test that cancels at 8 different moments; the saved position equals the one on screen.)*
+- [x] Vitest covers: SRT/VTT formatting (timestamps, RTL marks), segment merge/split rules,
+      language-code mapping. Playwright smoke test passes with the worker mocked. *(126 unit tests; 15 Playwright tests incl. a generated 2-hour film and the phone layouts.)*
+- [x] `npm run build` passes with no type errors; CI runs lint, typecheck, tests and build on every PR.
+- [x] Deployed to GitHub Pages; open the live site in a browser and check the console has no errors. *(Checked after every release with headless Playwright; the only message is the harmless "No available adapters" warning when a browser has no GPU.)*
+- [x] README: what it is, the privacy promise, how it works, models used and their sizes, "Next". *(Plus how to use, long films, From/To, phone, model mirror and licences.)*
 
 ## Working rules
 

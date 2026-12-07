@@ -156,3 +156,42 @@ describe('mirror script helpers', () => {
     }
   })
 })
+
+describe('putting the archive back online (restore layout)', () => {
+  it('lays the files out as <model>/resolve/<revision>/<path>, verified, with CORS headers', async () => {
+    // @ts-expect-error plain ESM helper without types
+    const { restoreLayout } = await import('../scripts/lib/restore-lib.mjs')
+    const { mkdirSync, existsSync } = await import('node:fs')
+    const dir = mkdtempSync(join(tmpdir(), 'restore-'))
+    const body = Buffer.from('tiny model')
+    const sha = createHash('sha256').update(body).digest('hex')
+    const manifest = { models: [{ id: 'acme/whisper-x', tag: 'models-whisper-x', revision: 'a'.repeat(40), files: [{ path: 'onnx/enc.onnx', asset: 'onnx__enc.onnx', size: body.length, sha256: sha }] }] }
+    // assets as downloaded per release: downloads/<tag>/<asset>
+    mkdirSync(join(dir, 'in', 'models-whisper-x'), { recursive: true })
+    writeFileSync(join(dir, 'in', 'models-whisper-x', 'onnx__enc.onnx'), body)
+    const r = await restoreLayout(manifest, join(dir, 'in'), join(dir, 'out'))
+    expect(r.problems).toEqual([])
+    expect(r.copied).toBe(1)
+    expect(readFileSync(join(dir, 'out', 'acme/whisper-x', 'resolve', 'a'.repeat(40), 'onnx/enc.onnx')).equals(body)).toBe(true)
+    expect(readFileSync(join(dir, 'out', '_headers'), 'utf8')).toContain('Access-Control-Allow-Origin: *')
+    expect(existsSync(join(dir, 'out', '_headers'))).toBe(true)
+  })
+  it('reports missing, truncated and corrupted files instead of copying them', async () => {
+    // @ts-expect-error plain ESM helper without types
+    const { restoreLayout } = await import('../scripts/lib/restore-lib.mjs')
+    const { mkdirSync } = await import('node:fs')
+    const dir = mkdtempSync(join(tmpdir(), 'restore-'))
+    const body = Buffer.from('tiny model')
+    const sha = createHash('sha256').update(body).digest('hex')
+    const f = (asset: string, over = {}) => ({ path: asset, asset, size: body.length, sha256: sha, ...over })
+    const manifest = { models: [{ id: 'a/b', tag: 't', revision: 'b'.repeat(40), files: [f('missing.bin'), f('short.bin'), f('bad.bin')] }] }
+    mkdirSync(join(dir, 'in'), { recursive: true })
+    writeFileSync(join(dir, 'in', 'short.bin'), 'x')
+    writeFileSync(join(dir, 'in', 'bad.bin'), Buffer.from('tiny modeX'))
+    const r = await restoreLayout(manifest, join(dir, 'in'), join(dir, 'out'))
+    expect(r.copied).toBe(0)
+    expect(r.problems.join('\n')).toMatch(/missing\.bin not found/)
+    expect(r.problems.join('\n')).toMatch(/short\.bin is 1 bytes/)
+    expect(r.problems.join('\n')).toMatch(/bad\.bin sha256 mismatch/)
+  })
+})

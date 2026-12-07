@@ -52,6 +52,7 @@ const view = ref<'original' | 'translated'>('original')
 const video = ref<HTMLVideoElement | null>(null)
 const currentTime = ref(0)
 const showSettings = ref(false)
+const appVersion = __APP_VERSION__
 // On phones the long notes collapse into one short line; on larger screens they are open.
 const phoneQuery = typeof matchMedia === 'function' ? matchMedia('(max-width: 640px), (max-height: 500px)') : null
 const notesOpen = ref(!phoneQuery?.matches)
@@ -518,6 +519,7 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
 
     <footer>
       <a href="https://www.shabnazghaffari.com/projects" target="_blank" rel="noopener">{{ t('madeBy') }}</a>
+      <small class="ver" data-test="version">NationSub v{{ appVersion }}</small>
     </footer>
   </div>
 </template>
