@@ -5,6 +5,7 @@ import ortMjs from '../../node_modules/onnxruntime-web/dist/ort-wasm-simd-thread
 import { MODEL_HOST, SAMPLE_RATE, whisperChoice, type WhisperChoice } from '../lib/config'
 import { detectCaps } from '../lib/device'
 import { revisionOf } from '../lib/mirror'
+import { installModelCache } from '../lib/modelCache'
 import { LANGUAGES, toWhisper } from '../lib/languages'
 import type { StartRequest, WindowRequest, WorkerEvent, WorkerRequest } from '../lib/protocol'
 import { keepChunks, shiftChunks } from '../lib/windows'
@@ -12,12 +13,13 @@ import type { RawChunk } from '../lib/segments'
 
 env.remoteHost = MODEL_HOST
 env.allowLocalModels = false
-env.useBrowserCache = true
 // transformers.js would fetch the ONNX runtime from a CDN by default. Serve it from
 // this site instead, so the only network traffic is the model download.
 if (env.backends.onnx.wasm) env.backends.onnx.wasm.wasmPaths = { mjs: ortMjs, wasm: ortWasm }
 
 const post = (e: WorkerEvent) => self.postMessage(e)
+// models are kept in our own, verified cache (see modelCache.ts); a refused write is reported, not hidden
+installModelCache(env, (e) => post({ type: 'cache', status: e.kind, file: e.url.split('/').pop() ?? e.url, bytes: e.bytes, reason: e.kind === 'failed' ? e.reason : undefined }))
 
 type AnyPipeline = (input: unknown, opts?: Record<string, unknown>) => Promise<any> // eslint-disable-line @typescript-eslint/no-explicit-any
 const cache = new Map<string, any>() // eslint-disable-line @typescript-eslint/no-explicit-any
