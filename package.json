@@ -10,7 +10,8 @@
     "lint": "eslint .",
     "typecheck": "vue-tsc --noEmit",
     "test": "vitest run",
-    "e2e": "playwright test --trace off"
+    "e2e": "playwright test --trace off",
+    "mirror:manifest": "node --experimental-strip-types scripts/make-mirror-manifest.ts"
   },
   "dependencies": {
     "@fontsource/vazirmatn": "^5.3.1",

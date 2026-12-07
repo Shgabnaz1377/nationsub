@@ -4,6 +4,7 @@ import ortWasm from '../../node_modules/onnxruntime-web/dist/ort-wasm-simd-threa
 import ortMjs from '../../node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.asyncify.mjs?url'
 import { MODEL_HOST, SAMPLE_RATE, whisperChoice, type WhisperChoice } from '../lib/config'
 import { detectCaps } from '../lib/device'
+import { revisionOf } from '../lib/mirror'
 import { LANGUAGES, toWhisper } from '../lib/languages'
 import type { StartRequest, WindowRequest, WorkerEvent, WorkerRequest } from '../lib/protocol'
 import { keepChunks, shiftChunks } from '../lib/windows'
@@ -50,7 +51,7 @@ async function loadWhisper(quality: StartRequest['quality']) {
   const choice: WhisperChoice = whisperChoice(quality, await detectCaps())
   device = choice.device
   post({ type: 'device', device })
-  return getPipeline('automatic-speech-recognition', choice.id, { device, dtype: choice.dtype })
+  return getPipeline('automatic-speech-recognition', choice.id, { device, dtype: choice.dtype, revision: revisionOf(choice.id) })
 }
 
 /**

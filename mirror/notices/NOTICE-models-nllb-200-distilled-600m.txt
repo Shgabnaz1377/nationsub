@@ -1,0 +1,30 @@
+NOTICE for the NationSub model mirror: models-nllb-200-distilled-600m
+============================================================
+
+Model:      NLLB-200 distilled 600M
+By:         Meta AI (FAIR), No Language Left Behind team
+Original:   https://huggingface.co/facebook/nllb-200-distilled-600M  (Hub licence tag: cc-by-nc-4.0)
+Source:     https://github.com/facebookresearch/fairseq/tree/nllb
+Files from: https://huggingface.co/Xenova/nllb-200-distilled-600M  at the exact revision 261c31d1a5732c67cdd16d80e8d6088507c7ccea
+
+LICENCE
+-------
+Licensed under CC BY-NC 4.0: NON-COMMERCIAL use only, with attribution to Meta AI (FAIR). The ONNX conversion and quantization were made by Xenova (transformers.js). Do not use these files in a commercial product or service.
+
+WHAT THIS RELEASE IS
+--------------------
+An unmodified copy of the files that the NationSub web app (https://shgabnaz1377.github.io/nationsub/)
+downloads for this model, taken from the Hugging Face repository named above at the revision named above.
+Every file is checked against the sha256 below before it is uploaded. NationSub makes no claim to these models.
+Asset names use "__" in place of "/" (onnx__encoder_model.onnx = onnx/encoder_model.onnx).
+
+FILES (sha256, bytes, path)
+---------------------------
+52f035acb54ac80e5ef7fe78d6967f8ddf8e8799f078d1a92a2c8168d8ff4a20          873  config.json
+1ce846259ae04c572ae1863e358534bbc376ff3d3f100b1494feda6200b51de8          189  generation_config.json
+edd56698a6779a0b66564db3375c6b7cd3fd584cfda4f54177bb2a8bc46fee19    641649334  onnx/decoder_model_merged_q4f16.onnx
+dd66608c2a4194e78f95548fa0e64f24302303698c5b09fa8e1f9e16ec00676b    475505771  onnx/decoder_model_merged_quantized.onnx
+46952b3df2924d4db8204a179f183c0c3836cf8af54a224b7b1daa60374e6f57    612305403  onnx/encoder_model_q4f16.onnx
+5cde664eacba07a62f198857ec6c06e09572b1ebb77c8137f1fa99ac604a3a28    419120483  onnx/encoder_model_quantized.onnx
+ddf411c9f790d081e72de76bb8e8b714d74e160e61bc10c9bd8f56022dcd7fd7          544  tokenizer_config.json
+8ac789ad7dabea44d41537822d48c516ba358374c51813e2cba78c006e150c94     17331224  tokenizer.json

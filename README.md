@@ -36,7 +36,30 @@ Persian is shown right to left in the player and the editor. In SRT/VTT every Pe
 
 Sizes are the real file sizes of the files the app requests (read from the Hub, December 2026); the confirm dialog shows them before anything downloads and the app shows per-file progress. The browser caches the models, so the second run is instant and works offline. "Settings → Clear downloaded models" removes them. All ids were checked on the Hub in December 2026 and exist; if one ever moves, change it in `src/lib/config.ts`.
 
-**Hugging Face may be slow or blocked in some countries (for example Iran).** The model host is one constant, `MODEL_HOST` in `src/lib/config.ts`, so it can later point at a self-hosted mirror.
+**Hugging Face may be slow or blocked in some countries (for example Iran).** The model host is one constant, `MODEL_HOST` in `src/lib/config.ts`, so it can later point at a self-hosted mirror (see *Model mirror* below for what is archived and why GitHub Releases cannot serve it directly).
+
+## Model mirror, pinned versions and licences
+
+**Pinned versions.** `mirror/models.json` pins every model to an exact Hugging Face commit and lists the exact files the app requests for each device/precision, with sizes and sha256. The app loads those exact revisions (`src/lib/mirror.ts`), so a model author changing their repository can never change what the app downloads. A unit test checks that the manifest covers every file the app can request; after changing a model or precision in `src/lib/config.ts`, run `npm run mirror:manifest` (needs internet) to refresh it.
+
+**GitHub Releases archive.** The manual workflow *Mirror models to GitHub Releases* (Actions tab → Run workflow) copies those files from Hugging Face into one release per model (`models-whisper-base`, `models-whisper-small`, `models-whisper-large-v3-turbo`, `models-nllb-200-distilled-600m`, `models-translategemma-text-4b-it`), checks every sha256, keeps each asset under GitHub's 2 GiB limit, and adds a `NOTICE.txt` and a manifest to every release. Asset names use `__` for `/` (`onnx__encoder_model_fp16.onnx` = `onnx/encoder_model_fp16.onnx`). It is safe to run again: assets already there with the right size are skipped (tick *force* to redo them).
+
+**Why the app does not load from the Releases.** GitHub Releases cannot be used by a web page: the download link redirects to `release-assets.githubusercontent.com`, and neither the redirect nor the file carries `Access-Control-Allow-Origin`. A real browser on the app's own origin gets "Failed to fetch" (checked in headless Chromium against a public release, and re-checked by the workflow's *cors-probe* job on the project's own releases, which reports the result in its summary). So no broken fallback is shipped: the app still loads from Hugging Face (`MODEL_HOST` in `src/lib/config.ts`), and the Releases are a verified, licensed archive that can be put behind any static host later.
+
+**What would work as a GitHub-only fallback** (not built; it needs the owner's OK because it adds several GB to the repository): `raw.githubusercontent.com` does send `Access-Control-Allow-Origin: *`. Files could live on a dedicated `models` branch, split into parts under git's 100 MB file limit, and the app would try Hugging Face first and rejoin the parts from `raw.githubusercontent.com` if it fails. Cost: Fast + Better + the standard translator are about 4.9 GB of git objects (TranslateGemma adds 2.7 GB), well past GitHub's 5 GB repository guidance. GitHub Pages also sends the header but a site is limited to 1 GB, which cannot hold the large Whisper encoder (1.27 GB).
+
+### Licences of the models
+
+The mirror only redistributes unmodified copies, each release with its own `NOTICE.txt`. The app itself is not a licence grant for the models.
+
+| Model | Made by | Licence | Note |
+| --- | --- | --- | --- |
+| Whisper large-v3-turbo | OpenAI | MIT | keep the notice |
+| Whisper base, small | OpenAI | MIT (OpenAI's repository); the Hugging Face cards of these two list Apache-2.0 | both permissive: keep the notice |
+| NLLB-200 distilled 600M | Meta AI (FAIR) | **CC BY-NC 4.0** | **non-commercial use only**, attribution required; ONNX conversion by Xenova |
+| TranslateGemma 4B (opt-in) | Google | Gemma Terms of Use (+ Prohibited Use Policy) | terms must be passed on; ONNX conversion by the onnx-community |
+
+Because NLLB is non-commercial, NationSub (which uses it for every translation) must stay a non-commercial project.
 
 ## How long does a movie take?
 
