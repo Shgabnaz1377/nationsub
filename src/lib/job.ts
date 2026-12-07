@@ -67,6 +67,7 @@ export class SubtitleJob {
   complete = false
   private asmO: CueAssembler
   private cancelled = false
+  private persistChain: Promise<void> = Promise.resolve()
   private gen: AsyncGenerator<unknown> | null = null
   private source: AudioSource | null = null
   private range: Range | null
@@ -109,7 +110,13 @@ export class SubtitleJob {
    * Save finished cues (with whatever translations exist) and the position. Cues still without a
    * translation are simply translated again after a resume, so nothing is lost or repeated.
    */
-  async persist(): Promise<void> {
+  persist(): Promise<void> {
+    // One save at a time, each writing the state as it is WHEN IT RUNS: an older save can never land last.
+    this.persistChain = this.persistChain.then(() => this.writeRecord()).catch(() => undefined)
+    return this.persistChain
+  }
+
+  private async writeRecord(): Promise<void> {
     const key = this.key
     if (!key || this.duration === null) return
     await resumeStore.put({
@@ -126,6 +133,12 @@ export class SubtitleJob {
       complete: this.complete,
       range: this.range,
     })
+  }
+
+  /** Cancelled: save exactly where we stopped, so the saved position equals the one on screen. */
+  private async stop(): Promise<JobOutcome> {
+    await this.persist()
+    return 'cancelled'
   }
 
   cancel() {
@@ -191,7 +204,7 @@ export class SubtitleJob {
     const { file, engine } = this.o
     const stats = import.meta.env.VITE_MOCK_WORKER ? (window.__nationsubStats = { peakBuffered: 0, windows: 0, maxAhead: 0 }) : null
     const source = (this.source = await (this.o.openSource ?? openAudioSource)(file)) // throws AudioDecodeError
-    if (this.cancelled) return 'cancelled'
+    if (this.cancelled) return this.stop()
     if (source.duration !== null) this.duration = source.duration
 
     // the part of the film to do, and the windows that own it
@@ -240,7 +253,7 @@ export class SubtitleJob {
       const gen = source.windows(startWindow, (p) => stats && (stats.peakBuffered = Math.max(stats.peakBuffered, p)), lastWindow)
       this.gen = gen
       for await (const w of gen) {
-        if (this.cancelled) return 'cancelled'
+        if (this.cancelled) return this.stop()
         if (queueError) throw queueError
         if (source.duration !== null) this.duration = source.duration
         // do not run far ahead of the translator: bounds memory and what a resume would repeat
@@ -251,7 +264,7 @@ export class SubtitleJob {
         const result: WindowResult = isSilent(w.audio) || keepTo <= keepFrom
           ? { index: w.index, spoken: this.spoken, original: [] }
           : await engine.process({ type: 'window', index: w.index, audioFrom: w.audioFrom, audio: w.audio, keepFrom, keepTo })
-        if (this.cancelled) return 'cancelled'
+        if (this.cancelled) return this.stop()
         const added = this.applyOriginal(result)
         this.nextWindow = w.index + 1
         if (stats) {
@@ -276,10 +289,10 @@ export class SubtitleJob {
             wake()
           })
       }
-      if (this.cancelled) return 'cancelled'
+      if (this.cancelled) return this.stop()
       await queue // let the translator catch up
       if (queueError) throw queueError
-      if (this.cancelled) return 'cancelled'
+      if (this.cancelled) return this.stop()
       const last = this.finish()
       if (this.translating) await this.translateCues(last)
       const end = rangeLength ?? this.nextWindow * HOP_S
@@ -287,7 +300,7 @@ export class SubtitleJob {
       await this.persist()
       return 'done'
     } catch (e) {
-      if (this.cancelled || (e instanceof Error && e.message === 'cancelled')) return 'cancelled'
+      if (this.cancelled || (e instanceof Error && e.message === 'cancelled')) return this.stop()
       throw e
     } finally {
       source.dispose()

@@ -1,6 +1,7 @@
 /** Strings added for full-length movies (v1.1). They override same-named keys in i18n.ts. */
 export const longStrings: Record<'en' | 'it' | 'fa', Record<string, string>> = {
   en: {
+    recommended: 'recommended for Persian',
     privacyShort: 'Runs in your browser. Nothing is uploaded.',
     moreInfo: 'More',
     tipsShort: 'Tips for speed',
@@ -47,6 +48,7 @@ export const longStrings: Record<'en' | 'it' | 'fa', Record<string, string>> = {
     keepOpen: 'Keep this tab open while it runs.',
   },
   it: {
+    recommended: 'consigliata per il persiano',
     privacyShort: 'Funziona nel browser. Nulla viene caricato.',
     moreInfo: 'Altro',
     tipsShort: 'Consigli sulla velocità',
@@ -93,6 +95,7 @@ export const longStrings: Record<'en' | 'it' | 'fa', Record<string, string>> = {
     keepOpen: 'Tieni aperta questa scheda durante l’esecuzione.',
   },
   fa: {
+    recommended: 'پیشنهادی برای فارسی',
     privacyShort: 'در مرورگر شما اجرا می‌شود. چیزی آپلود نمی‌شود.',
     moreInfo: 'بیشتر',
     tipsShort: 'نکته‌هایی برای سرعت',
