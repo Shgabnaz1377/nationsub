@@ -1,0 +1,75 @@
+name: Mirror models to GitHub Releases
+
+# Run by hand (Actions tab -> "Mirror models to GitHub Releases" -> Run workflow).
+# Copies exactly the model files the app requests from Hugging Face (pinned commit SHAs in mirror/models.json),
+# checks every sha256, and stores them in one GitHub Release per model. Then tests, in a real browser on the
+# app's origin, which download routes a web page can actually use.
+on:
+  workflow_dispatch:
+    inputs:
+      models:
+        description: 'Release tags to mirror, comma separated, or "all"'
+        default: all
+      force:
+        description: 'Download and upload again even if an asset with the same size is already there'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: m
+        env:
+          INPUT: ${{ inputs.models }}
+        run: |
+          node --input-type=module -e "
+            import { readFileSync } from 'node:fs'
+            import { selectTags } from './scripts/lib/mirror-lib.mjs'
+            const manifest = JSON.parse(readFileSync('mirror/models.json', 'utf8'))
+            const tags = selectTags(manifest, process.env.INPUT)
+            console.log('matrix=' + JSON.stringify(tags))
+          " >> "$GITHUB_OUTPUT"
+
+  mirror:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        tag: ${{ fromJson(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Mirror ${{ matrix.tag }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE: ${{ inputs.force }}
+        run: node scripts/mirror-model.mjs "${{ matrix.tag }}"
+
+  cors-probe:
+    needs: [plan, mirror]
+    if: ${{ always() && needs.plan.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Can a browser on the app origin download the release files?
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/cors-probe.mjs

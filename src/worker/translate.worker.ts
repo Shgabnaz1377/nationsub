@@ -4,6 +4,7 @@ import ortWasm from '../../node_modules/onnxruntime-web/dist/ort-wasm-simd-threa
 import ortMjs from '../../node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.asyncify.mjs?url'
 import { MODEL_HOST, translatorChoice, type TranslatorChoice } from '../lib/config'
 import { detectCaps } from '../lib/device'
+import { revisionOf } from '../lib/mirror'
 import { getLanguage, toNllb } from '../lib/languages'
 import type { TranslateRequest, TranslatorRequest, TranslatorStart, WorkerEvent } from '../lib/protocol'
 
@@ -25,7 +26,7 @@ function progressCb(p: { status: string; file?: string; loaded?: number; total?:
 }
 
 async function loadNllb(choice: TranslatorChoice): Promise<Translate> {
-  const nllb: any = await pipeline('translation', choice.id, { device: choice.device, dtype: choice.dtype as any, progress_callback: progressCb })
+  const nllb: any = await pipeline('translation', choice.id, { device: choice.device, dtype: choice.dtype as any, revision: revisionOf(choice.id), progress_callback: progressCb })
   return async (spoken, target, texts) => {
     const out: string[] = new Array(texts.length).fill('')
     // Pieces of similar length go together (a short piece must not share a long length budget with a
@@ -53,8 +54,8 @@ async function loadNllb(choice: TranslatorChoice): Promise<Translate> {
 
 /** TranslateGemma: a chat-style translator. One piece at a time (greedy), prompt built by the model's own chat template. */
 async function loadGemma(choice: TranslatorChoice): Promise<Translate> {
-  const tokenizer: any = await AutoTokenizer.from_pretrained(choice.id, { progress_callback: progressCb })
-  const model: any = await AutoModelForCausalLM.from_pretrained(choice.id, { device: choice.device, dtype: choice.dtype as any, progress_callback: progressCb })
+  const tokenizer: any = await AutoTokenizer.from_pretrained(choice.id, { revision: revisionOf(choice.id), progress_callback: progressCb })
+  const model: any = await AutoModelForCausalLM.from_pretrained(choice.id, { device: choice.device, dtype: choice.dtype as any, revision: revisionOf(choice.id), progress_callback: progressCb })
   return async (spoken, target, texts) => {
     const out: string[] = []
     for (const text of texts) {

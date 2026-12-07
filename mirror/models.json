@@ -1,0 +1,486 @@
+{
+  "schema": 1,
+  "models": [
+    {
+      "id": "onnx-community/whisper-base",
+      "tag": "models-whisper-base",
+      "revision": "27a07b4b52b3a4c5886134bb4320e93e1a4bbc7c",
+      "name": "Whisper base",
+      "by": "OpenAI",
+      "upstream": {
+        "repo": "openai/whisper-base",
+        "hubLicense": "apache-2.0",
+        "source": "https://github.com/openai/whisper"
+      },
+      "notice": "Copyright (c) 2022 OpenAI. Whisper code and model weights are released under the MIT License (github.com/openai/whisper); the Hugging Face model card of this checkpoint lists Apache-2.0. Both are permissive: keep this notice.",
+      "conversionRepoLicense": "apache-2.0",
+      "files": [
+        {
+          "path": "config.json",
+          "size": 2243,
+          "sha256": "f4d0608f7d918166da7edb3e188de5ef1bfe70d9802e785d271fd88111e9cf4b",
+          "asset": "config.json",
+          "usedBy": [
+            "fast on wasm",
+            "fast on webgpu",
+            "fast on webgpu+fp16"
+          ]
+        },
+        {
+          "path": "generation_config.json",
+          "size": 3832,
+          "sha256": "61070cf8de25b1e9256e8e102ded49d8d24a8369ed36ef84fdf21549e68125a0",
+          "asset": "generation_config.json",
+          "usedBy": [
+            "fast on wasm",
+            "fast on webgpu",
+            "fast on webgpu+fp16"
+          ]
+        },
+        {
+          "path": "onnx/decoder_model_merged_q4.onnx",
+          "size": 123602419,
+          "sha256": "09f83b71ceedc97dab1d90b914715dc532a646a147abda11d83c64867b7c319c",
+          "asset": "onnx__decoder_model_merged_q4.onnx",
+          "usedBy": [
+            "fast on webgpu",
+            "fast on webgpu+fp16"
+          ]
+        },
+        {
+          "path": "onnx/decoder_model_merged_quantized.onnx",
+          "size": 53693315,
+          "sha256": "fa3ef9902734ce5ae6f9ef2bdb2ba9a6c4b5785b09f4f420ce036573dc9d090b",
+          "asset": "onnx__decoder_model_merged_quantized.onnx",
+          "usedBy": [
+            "fast on wasm"
+          ]
+        },
+        {
+          "path": "onnx/encoder_model_quantized.onnx",
+          "size": 23201314,
+          "sha256": "5862993336bf33acd23736071aae2b32261d3b1b2f37780194460d4ef974dd46",
+          "asset": "onnx__encoder_model_quantized.onnx",
+          "usedBy": [
+            "fast on wasm"
+          ]
+        },
+        {
+          "path": "onnx/encoder_model.onnx",
+          "size": 82468078,
+          "sha256": "a9f3b752833b49e880dec91ee5b6d936112be7c3ea07c221024ba493439f46fe",
+          "asset": "onnx__encoder_model.onnx",
+          "usedBy": [
+            "fast on webgpu",
+            "fast on webgpu+fp16"
+          ]
+        },
+        {
+          "path": "preprocessor_config.json",
+          "size": 339,
+          "sha256": "a6a76d28c93edb273669eb9e0b0636a2bddbb1272c3261e47b7ca6dfdbac1b8d",
+          "asset": "preprocessor_config.json",
+          "usedBy": [
+            "fast on wasm",
+            "fast on webgpu",
+            "fast on webgpu+fp16"
+          ]
+        },
+        {
+          "path": "tokenizer_config.json",
+          "size": 282682,
+          "sha256": "2e036e4dbacfdeb7242c7d4ec4149f4a16e86026048f94d1637e3a8ee9c6a573",
+          "asset": "tokenizer_config.json",
+          "usedBy": [
+            "fast on wasm",
+            "fast on webgpu",
+            "fast on webgpu+fp16"
+          ]
+        },
+        {
+          "path": "tokenizer.json",
+          "size": 2480466,
+          "sha256": "27fc476bfe7f17299480be2273fc0608e4d5a99aba2ab5dec5374b4482d1a566",
+          "asset": "tokenizer.json",
+          "usedBy": [
+            "fast on wasm",
+            "fast on webgpu",
+            "fast on webgpu+fp16"
+          ]
+        }
+      ],
+      "totalBytes": 285734688
+    },
+    {
+      "id": "onnx-community/whisper-small",
+      "tag": "models-whisper-small",
+      "revision": "36050c46d777d46dc4b5f43f6d90574fc38f8732",
+      "name": "Whisper small",
+      "by": "OpenAI",
+      "upstream": {
+        "repo": "openai/whisper-small",
+        "hubLicense": "apache-2.0",
+        "source": "https://github.com/openai/whisper"
+      },
+      "notice": "Copyright (c) 2022 OpenAI. Whisper code and model weights are released under the MIT License (github.com/openai/whisper); the Hugging Face model card of this checkpoint lists Apache-2.0. Both are permissive: keep this notice.",
+      "conversionRepoLicense": null,
+      "files": [
+        {
+          "path": "config.json",
+          "size": 2227,
+          "sha256": "457854d452f17661e197d74aee12b8e74fb75ba30ebfaa7426d0d61ea1e08a18",
+          "asset": "config.json",
+          "usedBy": [
+            "better on wasm",
+            "better on webgpu"
+          ]
+        },
+        {
+          "path": "generation_config.json",
+          "size": 3893,
+          "sha256": "f538b28220c6a6d6f1af1458d4141cacb4ef4963df3de98a19490440c412ddf0",
+          "asset": "generation_config.json",
+          "usedBy": [
+            "better on wasm",
+            "better on webgpu"
+          ]
+        },
+        {
+          "path": "onnx/decoder_model_merged_q4.onnx",
+          "size": 233149327,
+          "sha256": "795c61b344576719c2b249cc9911c78b4cc552c8c6a5407be21a3380a0791b13",
+          "asset": "onnx__decoder_model_merged_q4.onnx",
+          "usedBy": [
+            "better on webgpu"
+          ]
+        },
+        {
+          "path": "onnx/decoder_model_merged_quantized.onnx",
+          "size": 156750845,
+          "sha256": "ec07c3cbb64172c39791e26ee870a65ac22b458c36722bfe2776b3dbf741e0c9",
+          "asset": "onnx__decoder_model_merged_quantized.onnx",
+          "usedBy": [
+            "better on wasm"
+          ]
+        },
+        {
+          "path": "onnx/encoder_model_quantized.onnx",
+          "size": 92326160,
+          "sha256": "a43a83f3c5361cd591cfa7c36f14b43cf7cb22f47a415cc14a8d557be800fa92",
+          "asset": "onnx__encoder_model_quantized.onnx",
+          "usedBy": [
+            "better on wasm"
+          ]
+        },
+        {
+          "path": "onnx/encoder_model.onnx",
+          "size": 352825870,
+          "sha256": "b37cd6625dc36f9178ec7539a1876b9680ea26a910097e092be39dc766320c7b",
+          "asset": "onnx__encoder_model.onnx",
+          "usedBy": [
+            "better on webgpu"
+          ]
+        },
+        {
+          "path": "preprocessor_config.json",
+          "size": 339,
+          "sha256": "a6a76d28c93edb273669eb9e0b0636a2bddbb1272c3261e47b7ca6dfdbac1b8d",
+          "asset": "preprocessor_config.json",
+          "usedBy": [
+            "better on wasm",
+            "better on webgpu"
+          ]
+        },
+        {
+          "path": "tokenizer_config.json",
+          "size": 282683,
+          "sha256": "2a4c4281cf9f51ac6ccc406fdc711a087afe6530f671fa7b80953edc498275ce",
+          "asset": "tokenizer_config.json",
+          "usedBy": [
+            "better on wasm",
+            "better on webgpu"
+          ]
+        },
+        {
+          "path": "tokenizer.json",
+          "size": 2480466,
+          "sha256": "27fc476bfe7f17299480be2273fc0608e4d5a99aba2ab5dec5374b4482d1a566",
+          "asset": "tokenizer.json",
+          "usedBy": [
+            "better on wasm",
+            "better on webgpu"
+          ]
+        }
+      ],
+      "totalBytes": 837821810
+    },
+    {
+      "id": "Xenova/nllb-200-distilled-600M",
+      "tag": "models-nllb-200-distilled-600m",
+      "revision": "261c31d1a5732c67cdd16d80e8d6088507c7ccea",
+      "name": "NLLB-200 distilled 600M",
+      "by": "Meta AI (FAIR), No Language Left Behind team",
+      "upstream": {
+        "repo": "facebook/nllb-200-distilled-600M",
+        "hubLicense": "cc-by-nc-4.0",
+        "source": "https://github.com/facebookresearch/fairseq/tree/nllb"
+      },
+      "notice": "Licensed under CC BY-NC 4.0: NON-COMMERCIAL use only, with attribution to Meta AI (FAIR). The ONNX conversion and quantization were made by Xenova (transformers.js). Do not use these files in a commercial product or service.",
+      "conversionRepoLicense": "cc-by-nc-4.0",
+      "files": [
+        {
+          "path": "config.json",
+          "size": 873,
+          "sha256": "52f035acb54ac80e5ef7fe78d6967f8ddf8e8799f078d1a92a2c8168d8ff4a20",
+          "asset": "config.json",
+          "usedBy": [
+            "standard translation on wasm",
+            "standard translation on webgpu",
+            "standard translation on webgpu+fp16"
+          ]
+        },
+        {
+          "path": "generation_config.json",
+          "size": 189,
+          "sha256": "1ce846259ae04c572ae1863e358534bbc376ff3d3f100b1494feda6200b51de8",
+          "asset": "generation_config.json",
+          "usedBy": [
+            "standard translation on wasm",
+            "standard translation on webgpu",
+            "standard translation on webgpu+fp16"
+          ]
+        },
+        {
+          "path": "onnx/decoder_model_merged_q4f16.onnx",
+          "size": 641649334,
+          "sha256": "edd56698a6779a0b66564db3375c6b7cd3fd584cfda4f54177bb2a8bc46fee19",
+          "asset": "onnx__decoder_model_merged_q4f16.onnx",
+          "usedBy": [
+            "standard translation on webgpu+fp16"
+          ]
+        },
+        {
+          "path": "onnx/decoder_model_merged_quantized.onnx",
+          "size": 475505771,
+          "sha256": "dd66608c2a4194e78f95548fa0e64f24302303698c5b09fa8e1f9e16ec00676b",
+          "asset": "onnx__decoder_model_merged_quantized.onnx",
+          "usedBy": [
+            "standard translation on wasm",
+            "standard translation on webgpu"
+          ]
+        },
+        {
+          "path": "onnx/encoder_model_q4f16.onnx",
+          "size": 612305403,
+          "sha256": "46952b3df2924d4db8204a179f183c0c3836cf8af54a224b7b1daa60374e6f57",
+          "asset": "onnx__encoder_model_q4f16.onnx",
+          "usedBy": [
+            "standard translation on webgpu+fp16"
+          ]
+        },
+        {
+          "path": "onnx/encoder_model_quantized.onnx",
+          "size": 419120483,
+          "sha256": "5cde664eacba07a62f198857ec6c06e09572b1ebb77c8137f1fa99ac604a3a28",
+          "asset": "onnx__encoder_model_quantized.onnx",
+          "usedBy": [
+            "standard translation on wasm",
+            "standard translation on webgpu"
+          ]
+        },
+        {
+          "path": "tokenizer_config.json",
+          "size": 544,
+          "sha256": "ddf411c9f790d081e72de76bb8e8b714d74e160e61bc10c9bd8f56022dcd7fd7",
+          "asset": "tokenizer_config.json",
+          "usedBy": [
+            "standard translation on wasm",
+            "standard translation on webgpu",
+            "standard translation on webgpu+fp16"
+          ]
+        },
+        {
+          "path": "tokenizer.json",
+          "size": 17331224,
+          "sha256": "8ac789ad7dabea44d41537822d48c516ba358374c51813e2cba78c006e150c94",
+          "asset": "tokenizer.json",
+          "usedBy": [
+            "standard translation on wasm",
+            "standard translation on webgpu",
+            "standard translation on webgpu+fp16"
+          ]
+        }
+      ],
+      "totalBytes": 2165913821
+    },
+    {
+      "id": "onnx-community/whisper-large-v3-turbo",
+      "tag": "models-whisper-large-v3-turbo",
+      "revision": "360ebcde2559d60bb474678be3c1de9ef347d01a",
+      "name": "Whisper large-v3-turbo",
+      "by": "OpenAI",
+      "upstream": {
+        "repo": "openai/whisper-large-v3-turbo",
+        "hubLicense": "mit",
+        "source": "https://github.com/openai/whisper"
+      },
+      "notice": "Copyright (c) 2022 OpenAI. Released under the MIT License (Hugging Face model card: mit). Permissive: keep this notice.",
+      "conversionRepoLicense": null,
+      "files": [
+        {
+          "path": "config.json",
+          "size": 1332,
+          "sha256": "35cd83669f75bc2867f3b3a4461850392d5e308cd6ea951c3700539883c28df1",
+          "asset": "config.json",
+          "usedBy": [
+            "better on webgpu+fp16"
+          ]
+        },
+        {
+          "path": "generation_config.json",
+          "size": 3897,
+          "sha256": "16f95291d2f47c944d3c2b19390bba7965666555c1ea2a0bdc850d1fab45612f",
+          "asset": "generation_config.json",
+          "usedBy": [
+            "better on webgpu+fp16"
+          ]
+        },
+        {
+          "path": "onnx/decoder_model_merged_q4.onnx",
+          "size": 334147222,
+          "sha256": "8b933ac24074a24a1635084d06a4ed37e387ef22d980f184a5fc27418e9ceeb8",
+          "asset": "onnx__decoder_model_merged_q4.onnx",
+          "usedBy": [
+            "better on webgpu+fp16"
+          ]
+        },
+        {
+          "path": "onnx/encoder_model_fp16.onnx",
+          "size": 1274342603,
+          "sha256": "fdadc70836e6b028fd5e580417c312208dad073d2d01e509e2d127c1373399d8",
+          "asset": "onnx__encoder_model_fp16.onnx",
+          "usedBy": [
+            "better on webgpu+fp16"
+          ]
+        },
+        {
+          "path": "preprocessor_config.json",
+          "size": 340,
+          "sha256": "7ccc62c6f2765af1f3b46c00c9b5894426835a05021c8b9c01eecb6dfb542711",
+          "asset": "preprocessor_config.json",
+          "usedBy": [
+            "better on webgpu+fp16"
+          ]
+        },
+        {
+          "path": "tokenizer_config.json",
+          "size": 282843,
+          "sha256": "844b642c73a91359722f47b35705f7174686df33d252695d8572cf9ac03a6389",
+          "asset": "tokenizer_config.json",
+          "usedBy": [
+            "better on webgpu+fp16"
+          ]
+        },
+        {
+          "path": "tokenizer.json",
+          "size": 2480617,
+          "sha256": "6d8cbd7cd0d8d5815e478dac67b85a26bbe77c1f5e0c6d76d1ce2abc0e5f21ca",
+          "asset": "tokenizer.json",
+          "usedBy": [
+            "better on webgpu+fp16"
+          ]
+        }
+      ],
+      "totalBytes": 1611258854
+    },
+    {
+      "id": "onnx-community/translategemma-text-4b-it-ONNX",
+      "tag": "models-translategemma-text-4b-it",
+      "revision": "f7874a1ac60758872a4f78aac0df95b17b776994",
+      "name": "TranslateGemma 4B (text)",
+      "by": "Google",
+      "upstream": {
+        "repo": "google/translategemma-4b-it",
+        "hubLicense": "gemma",
+        "source": "https://ai.google.dev/gemma"
+      },
+      "notice": "Provided under the Gemma Terms of Use (https://ai.google.dev/gemma/terms) and the Gemma Prohibited Use Policy (https://ai.google.dev/gemma/prohibited_use_policy). Redistribution requires passing these terms on to recipients. The ONNX conversion was made by the onnx-community.",
+      "conversionRepoLicense": null,
+      "files": [
+        {
+          "path": "chat_template.jinja",
+          "size": 16982,
+          "sha256": "5e85514635b80a62b64c9982810bfdfbdd482be9a59ed12c25ded2bf3aabddaf",
+          "asset": "chat_template.jinja",
+          "usedBy": [
+            "best translation on webgpu+fp16"
+          ]
+        },
+        {
+          "path": "config.json",
+          "size": 2206,
+          "sha256": "47c790c9167f1e47af7d643663b8eee844c29a8dfd89710b53aaa533d876d723",
+          "asset": "config.json",
+          "usedBy": [
+            "best translation on webgpu+fp16"
+          ]
+        },
+        {
+          "path": "generation_config.json",
+          "size": 155,
+          "sha256": "0c3b39f63a158ad99851855d492a00c298fae927c4addd0b4e8e7256f4c014a8",
+          "asset": "generation_config.json",
+          "usedBy": [
+            "best translation on webgpu+fp16"
+          ]
+        },
+        {
+          "path": "onnx/model_q4f16.onnx",
+          "size": 614211,
+          "sha256": "b27f071be86ca65b86b379ad3e0f9b9713eab1e975ce12ec5cca997d475d63b0",
+          "asset": "onnx__model_q4f16.onnx",
+          "usedBy": [
+            "best translation on webgpu+fp16"
+          ]
+        },
+        {
+          "path": "onnx/model_q4f16.onnx_data",
+          "size": 2090805760,
+          "sha256": "89b95cf56b8274d6e89e11079e30a5ea15a29cb0cd4cbc5f9948d4a9430f436d",
+          "asset": "onnx__model_q4f16.onnx_data",
+          "usedBy": [
+            "best translation on webgpu+fp16"
+          ]
+        },
+        {
+          "path": "onnx/model_q4f16.onnx_data_1",
+          "size": 623575040,
+          "sha256": "3b8661788a46bd898bf3fa0bef1b4e21237155d516fc5b158840e11fcd46a62e",
+          "asset": "onnx__model_q4f16.onnx_data_1",
+          "usedBy": [
+            "best translation on webgpu+fp16"
+          ]
+        },
+        {
+          "path": "tokenizer_config.json",
+          "size": 20771,
+          "sha256": "12dc84a6949bdbd5736568bf57fa2f9f321c47d9e16a481461f69a9262c75d24",
+          "asset": "tokenizer_config.json",
+          "usedBy": [
+            "best translation on webgpu+fp16"
+          ]
+        },
+        {
+          "path": "tokenizer.json",
+          "size": 20323013,
+          "sha256": "55da1312bdf1d7d8fe8d9d1b3eed04086261149e6034e0ac3f8c633b67f5aac8",
+          "asset": "tokenizer.json",
+          "usedBy": [
+            "best translation on webgpu+fp16"
+          ]
+        }
+      ],
+      "totalBytes": 2735358138
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+NOTICE for the NationSub model mirror: models-translategemma-text-4b-it
+============================================================
+
+Model:      TranslateGemma 4B (text)
+By:         Google
+Original:   https://huggingface.co/google/translategemma-4b-it  (Hub licence tag: gemma)
+Source:     https://ai.google.dev/gemma
+Files from: https://huggingface.co/onnx-community/translategemma-text-4b-it-ONNX  at the exact revision f7874a1ac60758872a4f78aac0df95b17b776994
+
+LICENCE
+-------
+Provided under the Gemma Terms of Use (https://ai.google.dev/gemma/terms) and the Gemma Prohibited Use Policy (https://ai.google.dev/gemma/prohibited_use_policy). Redistribution requires passing these terms on to recipients. The ONNX conversion was made by the onnx-community.
+
+WHAT THIS RELEASE IS
+--------------------
+An unmodified copy of the files that the NationSub web app (https://shgabnaz1377.github.io/nationsub/)
+downloads for this model, taken from the Hugging Face repository named above at the revision named above.
+Every file is checked against the sha256 below before it is uploaded. NationSub makes no claim to these models.
+Asset names use "__" in place of "/" (onnx__encoder_model.onnx = onnx/encoder_model.onnx).
+
+FILES (sha256, bytes, path)
+---------------------------
+5e85514635b80a62b64c9982810bfdfbdd482be9a59ed12c25ded2bf3aabddaf        16982  chat_template.jinja
+47c790c9167f1e47af7d643663b8eee844c29a8dfd89710b53aaa533d876d723         2206  config.json
+0c3b39f63a158ad99851855d492a00c298fae927c4addd0b4e8e7256f4c014a8          155  generation_config.json
+b27f071be86ca65b86b379ad3e0f9b9713eab1e975ce12ec5cca997d475d63b0       614211  onnx/model_q4f16.onnx
+89b95cf56b8274d6e89e11079e30a5ea15a29cb0cd4cbc5f9948d4a9430f436d   2090805760  onnx/model_q4f16.onnx_data
+3b8661788a46bd898bf3fa0bef1b4e21237155d516fc5b158840e11fcd46a62e    623575040  onnx/model_q4f16.onnx_data_1
+12dc84a6949bdbd5736568bf57fa2f9f321c47d9e16a481461f69a9262c75d24        20771  tokenizer_config.json
+55da1312bdf1d7d8fe8d9d1b3eed04086261149e6034e0ac3f8c633b67f5aac8     20323013  tokenizer.json
