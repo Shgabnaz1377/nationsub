@@ -10,41 +10,29 @@ export class TranslatorUnavailableError extends Error {
 
 export const choiceLabel = (c: TranslatorChoice) => `${c.kind === 'gemma' ? 'TranslateGemma' : 'NLLB'} ${typeof c.dtype === 'string' ? c.dtype : (c.dtype.encoder_model ?? '')} on ${c.device === 'webgpu' ? 'WebGPU' : 'WASM'}`
 
-export interface ChainHooks<T> {
-  /** create the model/session (this is where "Can't create a session ... bad_alloc" happens) */
-  load(choice: TranslatorChoice): Promise<T>
-  /** translate one tiny sentence: a session that is created but cannot run is as bad as none */
-  smoke(translator: T, choice: TranslatorChoice): Promise<void>
-  /** free what a failed candidate holds, so the next one has room */
-  dispose(translator: T): Promise<void> | void
-  onFallback(info: { from: TranslatorChoice; to: TranslatorChoice | null; reason: string }): void
-}
-
 /**
- * Try each translator of the plan in order and return the first that loads AND runs.
- * Every failure is reported (so the real reason is shown, never swallowed) and the next one is tried.
+ * The candidates of a plan, tried one at a time. Each one is tried in a FRESH worker: the memory of a WebAssembly
+ * heap never shrinks, so a worker that failed to load one translator is left with a bloated heap and would fail the
+ * next one too. The engine asks `fail(reason)` after each failure and gets the next candidate (or the final error).
  */
-export async function loadFirstWorking<T>(plan: TranslatorChoice[], hooks: ChainHooks<T>): Promise<{ translator: T; choice: TranslatorChoice }> {
-  const reasons: string[] = []
-  for (let i = 0; i < plan.length; i++) {
-    const choice = plan[i]!
-    let loaded: T | undefined
-    try {
-      loaded = await hooks.load(choice)
-      await hooks.smoke(loaded, choice)
-      return { translator: loaded, choice }
-    } catch (e) {
-      const reason = e instanceof Error ? e.message : String(e)
-      reasons.push(`${choiceLabel(choice)}: ${reason}`)
-      if (loaded !== undefined) {
-        try {
-          await hooks.dispose(loaded)
-        } catch {
-          /* nothing more to do */
-        }
-      }
-      hooks.onFallback({ from: choice, to: plan[i + 1] ?? null, reason })
-    }
+export class Ladder {
+  private i = 0
+  readonly reasons: string[] = []
+  constructor(readonly plan: TranslatorChoice[]) {}
+  get current(): TranslatorChoice | undefined {
+    return this.plan[this.i]
   }
-  throw new TranslatorUnavailableError(reasons)
+  get exhausted(): boolean {
+    return this.i >= this.plan.length
+  }
+  /** the current candidate failed: remember why, move on. Returns what was tried and what comes next. */
+  fail(reason: string): { from: TranslatorChoice; to: TranslatorChoice | null } {
+    const from = this.plan[this.i]!
+    this.reasons.push(`${choiceLabel(from)}: ${reason}`)
+    this.i++
+    return { from, to: this.plan[this.i] ?? null }
+  }
+  error(): TranslatorUnavailableError {
+    return new TranslatorUnavailableError([...this.reasons])
+  }
 }

@@ -1,17 +1,25 @@
 import { describe, expect, it } from 'vitest'
 import { translatorPlan, translatorChoice, type DeviceCaps } from '../src/lib/config'
-import { TranslatorUnavailableError, choiceLabel, loadFirstWorking } from '../src/lib/translatorChain'
+import { Ladder, TranslatorUnavailableError } from '../src/lib/translatorChain'
+import { createEngine } from '../src/lib/engine'
+import type { WorkerEvent } from '../src/lib/protocol'
 
 const GPU: DeviceCaps = { webgpu: true, f16: true }
 const NO_GPU: DeviceCaps = { webgpu: false, f16: false }
 const BAD_ALLOC = "Can't create a session. ERROR_CODE: 6, ERROR_MESSAGE: std::bad_alloc"
 
 describe('translator plan', () => {
-  it('Best: Gemma, then NLLB 4-bit on WebGPU, then NLLB int8 on WASM', () => {
-    expect(translatorPlan('best', GPU).map((c) => `${c.kind}/${c.device}`)).toEqual(['gemma/webgpu', 'nllb/webgpu', 'nllb/wasm'])
+  it('next to the speech model: NLLB int8 on the CPU only (the v1.1 setup that always worked), exactly as in v1.1', () => {
+    const p = translatorPlan('standard', GPU, {}, true)
+    expect(p.map((c) => `${c.kind}/${c.device}`)).toEqual(['nllb/wasm'])
+    expect(p[0]!.dtype).toBe('q8') // the same string v1.1 passed to pipeline()
   })
-  it('Standard: NLLB 4-bit on WebGPU, then int8 on WASM', () => {
+  it('Best next to the speech model: Gemma, then the CPU one (never the bigger WebGPU NLLB)', () => {
+    expect(translatorPlan('best', GPU, {}, true).map((c) => `${c.kind}/${c.device}`)).toEqual(['gemma/webgpu', 'nllb/wasm'])
+  })
+  it('alone (speech model released): NLLB 4-bit on WebGPU first, then the CPU one', () => {
     expect(translatorPlan('standard', GPU).map((c) => `${c.kind}/${c.device}`)).toEqual(['nllb/webgpu', 'nllb/wasm'])
+    expect(translatorPlan('best', GPU).map((c) => `${c.kind}/${c.device}`)).toEqual(['gemma/webgpu', 'nllb/webgpu', 'nllb/wasm'])
   })
   it('without WebGPU there is only the WASM one, whatever is asked', () => {
     expect(translatorPlan('standard', NO_GPU).map((c) => c.device)).toEqual(['wasm'])
@@ -23,61 +31,87 @@ describe('translator plan', () => {
     expect(translatorChoice('standard', GPU, { nllbWebgpu: true }).device).toBe('wasm')
   })
   it('lists sizes the dialog can show', () => {
-    expect(translatorChoice('standard', GPU).approxMB).toBeGreaterThan(1000)
-    expect(translatorChoice('standard', NO_GPU).approxMB).toBeLessThan(1000)
+    expect(translatorChoice('standard', GPU).approxMB).toBeLessThan(1000) // what starts first next to the speech model
+    expect(translatorPlan('standard', GPU)[0]!.approxMB).toBeGreaterThan(1000)
   })
 })
 
-describe('loadFirstWorking: a translator that cannot start falls back, and the reason is never lost', () => {
-  const plan = translatorPlan('best', GPU)
-  const make = (failLoad: string[], failSmoke: string[] = []) => {
-    const log: string[] = []
-    return {
-      log,
-      hooks: {
-        async load(c: (typeof plan)[number]) {
-          log.push(`load ${choiceLabel(c)}`)
-          if (failLoad.includes(c.kind + '/' + c.device)) throw new Error(BAD_ALLOC)
-          return { id: choiceLabel(c) }
-        },
-        async smoke(t: { id: string }, c: (typeof plan)[number]) {
-          log.push(`smoke ${t.id}`)
-          if (failSmoke.includes(c.kind + '/' + c.device)) throw new Error('out of memory while translating')
-        },
-        dispose(t: { id: string }) {
-          log.push(`dispose ${t.id}`)
-        },
-        onFallback(i: { from: (typeof plan)[number]; to: (typeof plan)[number] | null; reason: string }) {
-          log.push(`fallback ${choiceLabel(i.from)} -> ${i.to ? choiceLabel(i.to) : 'nothing'}: ${i.reason}`)
-        },
-      },
-    }
-  }
-  it('uses the first one when it works', async () => {
-    const m = make([])
-    const r = await loadFirstWorking(plan, m.hooks)
-    expect(r.choice.kind).toBe('gemma')
-    expect(m.log.filter((l) => l.startsWith('load'))).toHaveLength(1)
-  })
-  it('session creation fails (bad_alloc) on WebGPU: the WASM int8 NLLB is used', async () => {
-    const m = make(['gemma/webgpu', 'nllb/webgpu'])
-    const r = await loadFirstWorking(plan, m.hooks)
-    expect(r.choice).toMatchObject({ kind: 'nllb', device: 'wasm' })
-    expect(m.log.filter((l) => l.startsWith('fallback'))).toHaveLength(2)
-    expect(m.log.join('\n')).toContain('std::bad_alloc') // the real reason is reported
-  })
-  it('a session that loads but cannot run is disposed and replaced', async () => {
-    const m = make([], ['gemma/webgpu', 'nllb/webgpu'])
-    const r = await loadFirstWorking(plan, m.hooks)
-    expect(r.choice.device).toBe('wasm')
-    expect(m.log.filter((l) => l.startsWith('dispose'))).toHaveLength(2)
-  })
-  it('when nothing starts, the error lists every reason', async () => {
-    const m = make(['gemma/webgpu', 'nllb/webgpu', 'nllb/wasm'])
-    const err = await loadFirstWorking(plan, m.hooks).catch((e) => e)
+describe('Ladder: one candidate at a time, the real reasons kept', () => {
+  it('walks the plan and reports every reason when nothing works', () => {
+    const l = new Ladder(translatorPlan('best', GPU))
+    expect(l.current?.kind).toBe('gemma')
+    expect(l.fail(BAD_ALLOC).to?.device).toBe('webgpu')
+    l.fail(BAD_ALLOC)
+    expect(l.exhausted).toBe(false)
+    expect(l.fail(BAD_ALLOC).to).toBeNull()
+    expect(l.exhausted).toBe(true)
+    const err = l.error()
     expect(err).toBeInstanceOf(TranslatorUnavailableError)
     expect(err.reasons).toHaveLength(3)
-    expect(err.message).toContain('TranslateGemma')
-    expect(err.message).toContain('bad_alloc')
+    expect(err.message).toContain('std::bad_alloc')
+  })
+})
+
+/** A fake Worker that records what it is sent; the test plays the part of translate.worker.ts. */
+class FakeWorker {
+  static all: FakeWorker[] = []
+  sent: Array<Record<string, unknown>> = []
+  terminated = false
+  onmessage: ((e: MessageEvent<WorkerEvent>) => void) | null = null
+  onerror: ((e: ErrorEvent) => void) | null = null
+  constructor() { FakeWorker.all.push(this) }
+  postMessage(m: Record<string, unknown>) { this.sent.push(m) }
+  terminate() { this.terminated = true }
+  emit(ev: WorkerEvent) { this.onmessage?.({ data: ev } as MessageEvent<WorkerEvent>) }
+}
+
+describe('engine: every translator candidate gets a fresh worker (a wasm heap never shrinks)', () => {
+  const setup = () => {
+    FakeWorker.all = []
+    ;(globalThis as unknown as { Worker: unknown }).Worker = FakeWorker
+    const engine = createEngine()
+    const events: WorkerEvent[] = []
+    engine.startTranslator({ type: 'tstart', plan: translatorPlan('standard', GPU), target: 'en' }, (e) => events.push(e))
+    return { engine, events }
+  }
+  it('a candidate that cannot start: its worker is thrown away, the next one starts in a NEW worker, and the waiting pieces are re-sent', async () => {
+    const { engine, events } = setup()
+    const p = engine.translate('fa', ['salam'])
+    const w1 = FakeWorker.all[0]!
+    expect((w1.sent[0]!.plan as unknown[]).length).toBe(1) // one candidate per worker
+    expect((w1.sent[0]!.plan as { device: string }[])[0]!.device).toBe('webgpu')
+    w1.emit({ type: 'error', message: BAD_ALLOC, code: 'translatorLoadFailed', reasons: [BAD_ALLOC] })
+    expect(w1.terminated).toBe(true)
+    const w2 = FakeWorker.all[1]!
+    expect(w2).toBeDefined()
+    expect((w2.sent[0]!.plan as { device: string }[])[0]!.device).toBe('wasm')
+    expect(w2.sent[1]).toMatchObject({ type: 'translate', texts: ['salam'] })
+    w1.emit({ type: 'error', message: BAD_ALLOC, code: 'translatorLoadFailed', reasons: [BAD_ALLOC] }) // late echo from the dead worker: ignored
+    expect(FakeWorker.all).toHaveLength(2)
+    w2.emit({ type: 'translated', id: w2.sent[1]!.id as number, texts: ['hello'] })
+    await expect(p).resolves.toEqual(['hello'])
+    expect(events.find((e) => e.type === 'translatorFallback')).toMatchObject({ fromDevice: 'webgpu', to: expect.stringContaining('WASM') })
+  })
+  it('no candidate starts: the real reasons of all of them come back, and later requests fail at once', async () => {
+    const { engine } = setup()
+    const p = engine.translate('fa', ['salam'])
+    FakeWorker.all[0]!.emit({ type: 'error', message: 'x', code: 'translatorLoadFailed', reasons: [BAD_ALLOC] })
+    FakeWorker.all[1]!.emit({ type: 'error', message: 'x', code: 'translatorLoadFailed', reasons: [BAD_ALLOC] })
+    const err = await p.catch((e) => e)
+    expect(err).toBeInstanceOf(TranslatorUnavailableError)
+    expect(err.reasons).toHaveLength(2)
+    expect(err.message).toContain('std::bad_alloc')
+    await expect(engine.translate('fa', ['again'])).rejects.toBeInstanceOf(TranslatorUnavailableError)
+    expect(FakeWorker.all).toHaveLength(2)
+  })
+  it('restartTranslator with a plan starts over with that plan in a clean worker', async () => {
+    const { engine } = setup()
+    void engine.translate('fa', ['a']).catch(() => undefined)
+    FakeWorker.all[0]!.emit({ type: 'error', message: 'x', code: 'translatorLoadFailed', reasons: [BAD_ALLOC] })
+    FakeWorker.all[1]!.emit({ type: 'error', message: 'x', code: 'translatorLoadFailed', reasons: [BAD_ALLOC] })
+    engine.restartTranslator(translatorPlan('standard', GPU))
+    void engine.translate('fa', ['b']).catch(() => undefined)
+    const fresh = FakeWorker.all[2]!
+    expect((fresh.sent[0]!.plan as { device: string }[])[0]!.device).toBe('webgpu')
   })
 })

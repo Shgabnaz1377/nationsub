@@ -15,6 +15,8 @@ declare global {
     __mockEmpty?: boolean
     /** mock-only: the worker reports an error event while carrying on */
     __mockWorkerError?: string
+    /** mock-only: the plan the translator was restarted with after the speech model was released */
+    __mockAlonePlan?: string[]
     /** mock-only: the browser refuses to keep the model file in its cache */
     __mockCacheRefused?: boolean
     /** mock-only: the translator cannot start while the speech model is loaded (it works after releaseSpeech) */
@@ -90,7 +92,8 @@ export function createMockEngine(): Engine {
       speechLoaded = false
       note('speech released')
     },
-    restartTranslator() {
+    restartTranslator(plan) {
+      window.__mockAlonePlan = plan?.map((c) => `${c.kind}/${c.device}`)
       note('translator restarted')
     },
     cancel() {
