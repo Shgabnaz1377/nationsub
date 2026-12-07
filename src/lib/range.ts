@@ -2,11 +2,19 @@ import { HOP_S } from './windows'
 
 export type ParsedClock = { ok: true; seconds: number | null } | { ok: false }
 
-/** "", "90", "1:30", "75:00", "1:02:03" or "1:02:03.5". Empty means "not set". */
+/** "", "90", "1:30", "75:00", "1:02:03" or "1:02:03.5"; digits only (phone keypad): 1500 = 15:00. Empty means "not set". */
 export function parseClock(input: string): ParsedClock {
   const s = input.trim()
   if (!s) return { ok: true, seconds: null }
-  const parts = s.split(':')
+  // Phone number pads have no colon: digits only are read like a timer. 1500 = 15:00, 13000 = 1:30:00.
+  // (one or two digits stay plain seconds)
+  if (/^\d{7,}$/.test(s)) return { ok: false }
+  const digits = /^\d{3,6}$/.test(s) ? s : null
+  const parts = digits
+    ? digits.length <= 4
+      ? [digits.slice(0, -2), digits.slice(-2)]
+      : [digits.slice(0, -4), digits.slice(-4, -2), digits.slice(-2)]
+    : s.split(':')
   if (parts.length > 3 || parts.some((p) => !/^\d+(\.\d+)?$/.test(p))) return { ok: false }
   const nums = parts.map(Number)
   if (parts.slice(0, -1).some((p) => p.includes('.'))) return { ok: false }

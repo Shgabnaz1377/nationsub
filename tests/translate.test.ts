@@ -85,6 +85,15 @@ describe('range parsing', () => {
     expect(parseClock('1:12:30')).toEqual({ ok: true, seconds: 4350 })
     expect(parseClock(' 0:05.5 ')).toEqual({ ok: true, seconds: 5.5 })
   })
+  it('reads digits only like a timer, for phone keypads without a colon', () => {
+    expect(parseClock('1500')).toEqual({ ok: true, seconds: 900 })
+    expect(parseClock('130')).toEqual({ ok: true, seconds: 90 })
+    expect(parseClock('13000')).toEqual({ ok: true, seconds: 5400 })
+    expect(parseClock('012345')).toEqual({ ok: true, seconds: 1 * 3600 + 23 * 60 + 45 })
+    expect(parseClock('45')).toEqual({ ok: true, seconds: 45 })
+    expect(parseClock('1275').ok).toBe(false) // 75 seconds
+    expect(parseClock('1234567').ok).toBe(false)
+  })
   it('rejects nonsense', () => {
     for (const bad of ['abc', '1:2:3:4', '1:75', '1:61:00', '-5', '1.5:00', '1::2', ':30']) expect(parseClock(bad).ok).toBe(false)
   })
