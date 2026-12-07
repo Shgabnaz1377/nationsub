@@ -73,7 +73,7 @@ function fakeEngine(opts: { asrDelay?: number; trDelay?: number } = {}): Fake {
 }
 
 const make = (f: Fake, t: Tracks, extra: Partial<ConstructorParameters<typeof SubtitleJob>[0]> = {}, duration = 260, onWindow?: (k: number) => void) =>
-  new SubtitleJob({ file, target: 'en', spoken: 'fa', quality: 'better', engine: f.engine, tracks: t, onProgress: () => undefined, onEvent: () => undefined, openSource: async () => fakeSource(duration, onWindow), ...extra })
+  new SubtitleJob({ file, target: 'en', spoken: 'fa', quality: 'better', engine: f.engine, tracks: t, onProgress: () => undefined, onEvent: () => undefined, settleMs: 0, openSource: async () => fakeSource(duration, onWindow), ...extra })
 
 beforeEach(async () => { await resumeStore.clear() })
 

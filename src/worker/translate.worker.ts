@@ -7,7 +7,6 @@ import { revisionOf } from '../lib/mirror'
 import { installModelCache } from '../lib/modelCache'
 import { getLanguage, toNllb } from '../lib/languages'
 import type { TranslateRequest, TranslatorRequest, TranslatorStart, WorkerEvent } from '../lib/protocol'
-import { TranslatorUnavailableError, choiceLabel, loadFirstWorking } from '../lib/translatorChain'
 
 env.remoteHost = MODEL_HOST
 env.allowLocalModels = false
@@ -76,28 +75,46 @@ async function loadGemma(choice: TranslatorChoice): Promise<Loaded> {
   return { translate, dispose: async () => { await model.dispose?.() } }
 }
 
+/** What is known about memory when something fails to start (Chrome only): helps to tell "no room" from other causes. */
+function memoryNote(): string {
+  const m = (performance as unknown as { memory?: { usedJSHeapSize: number; jsHeapSizeLimit: number } }).memory
+  const dm = (navigator as unknown as { deviceMemory?: number }).deviceMemory
+  return [m ? `JS heap ${Math.round(m.usedJSHeapSize / 1048576)} of ${Math.round(m.jsHeapSizeLimit / 1048576)} MB` : '', dm ? `device memory ${dm} GB` : ''].filter(Boolean).join(', ')
+}
+
+/** Why the one translator of this worker could not start; the app then starts the next candidate in a NEW worker. */
+let failed: string | null = null
+
 /**
- * Start the first translator of the plan that loads AND runs. Session creation can fail with out-of-memory
- * ("Can't create a session ... std::bad_alloc") while the speech model is loaded: every failure is reported
- * with its real reason, and the next (lighter) translator is tried.
+ * This worker loads exactly ONE translator (plan[0]) and runs a test sentence. If that fails (e.g. "Can't create a
+ * session ... std::bad_alloc") the worker only reports the real reason: a WebAssembly heap never shrinks, so the
+ * app throws this worker away and tries the next candidate in a fresh one.
  */
-async function ensure(): Promise<Translate> {
+let starting: Promise<Translate> | null = null
+function ensure(): Promise<Translate> {
+  return (starting ??= start())
+}
+async function start(): Promise<Translate> {
   if (impl) return impl
   if (!cfg) throw new Error('translator not started')
-  const { translator } = await loadFirstWorking<Loaded>(cfg.plan, {
-    load: (c) => (c.kind === 'gemma' ? loadGemma(c) : loadNllb(c)),
-    async smoke(t) {
-      // a translator that is created but cannot run (memory runs out on the first real call) is no use either
-      const r = await t.translate('en', 'it', ['Hello.'])
-      if (!r[0]?.trim()) throw new Error('it returned no text for a test sentence')
-    },
-    dispose: (t) => t.dispose(),
-    onFallback: ({ from, to, reason }) =>
-      post({ type: 'translatorFallback', reason, from: choiceLabel(from), fromKind: from.kind, fromDevice: from.device, to: to ? choiceLabel(to) : null }),
-  })
-  impl = translator.translate
+  if (failed) throw new LoadFailed(failed)
+  const choice = cfg.plan[0]!
+  let loaded: Loaded | undefined
+  try {
+    loaded = choice.kind === 'gemma' ? await loadGemma(choice) : await loadNllb(choice)
+    const r = await loaded.translate('en', 'it', ['Hello.'])
+    if (!r[0]?.trim()) throw new Error('it returned no text for a test sentence')
+  } catch (e) {
+    const note = memoryNote()
+    failed = (e instanceof Error ? e.message : String(e)) + (note ? ` (${note})` : '')
+    await loaded?.dispose().catch(() => undefined)
+    throw new LoadFailed(failed)
+  }
+  impl = loaded.translate
   return impl
 }
+
+class LoadFailed extends Error {}
 
 async function run(req: TranslateRequest) {
   const fn = await ensure()
@@ -112,8 +129,8 @@ self.onmessage = (e: MessageEvent<TranslatorRequest>) => {
   }
   run(e.data).catch((err: unknown) =>
     post(
-      err instanceof TranslatorUnavailableError
-        ? { type: 'error', message: err.message, code: 'translatorUnavailable', reasons: err.reasons }
+      err instanceof LoadFailed
+        ? { type: 'error', message: err.message, code: 'translatorLoadFailed', reasons: [err.message] }
         : { type: 'error', message: err instanceof Error ? err.message : String(err) },
     ),
   )

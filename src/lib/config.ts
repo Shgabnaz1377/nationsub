@@ -76,23 +76,28 @@ export interface AvoidList {
 }
 
 /**
- * Translators to try, in order. The last one (NLLB int8 on WASM) works almost everywhere and is always there.
- *   best:     TranslateGemma (WebGPU) -> NLLB 4-bit (WebGPU) -> NLLB int8 (WASM)
- *   standard: NLLB 4-bit (WebGPU) -> NLLB int8 (WASM)
+ * What to try, in order. `withSpeech`: the speech model is still loaded (translation overlaps transcription), so
+ * memory is tight: NLLB int8 on the CPU (the setup that has always worked next to Whisper) comes first, and the
+ * bigger WebGPU one is not tried at all. Alone (after the speech model was released) the faster WebGPU one goes first.
  */
-export function translatorPlan(translator: Translator, caps: DeviceCaps, avoid: AvoidList = {}): TranslatorChoice[] {
+export function translatorPlan(translator: Translator, caps: DeviceCaps, avoid: AvoidList = {}, withSpeech = false): TranslatorChoice[] {
   const plan: TranslatorChoice[] = []
+  const nllbWasm: TranslatorChoice = { kind: 'nllb', id: NLLB_MODEL.id, dtype: 'q8', device: 'wasm', approxMB: NLLB_MODEL.approxMB } // exactly the v1.1 setup
   if (translator === 'best' && bestTranslatorAvailable(caps) && !avoid.gemma)
     plan.push({ kind: 'gemma', id: GEMMA_MODEL.id, dtype: 'q4f16', device: 'webgpu', approxMB: GEMMA_MODEL.approxMB })
-  if (bestTranslatorAvailable(caps) && !avoid.nllbWebgpu)
-    plan.push({ kind: 'nllb', id: NLLB_MODEL.id, dtype: { encoder_model: 'q4f16', decoder_model_merged: 'q4f16' }, device: 'webgpu', approxMB: 1254 })
-  plan.push({ kind: 'nllb', id: NLLB_MODEL.id, dtype: { encoder_model: 'q8', decoder_model_merged: 'q8' }, device: 'wasm', approxMB: NLLB_MODEL.approxMB })
+  if (withSpeech) {
+    plan.push(nllbWasm)
+  } else {
+    if (bestTranslatorAvailable(caps) && !avoid.nllbWebgpu)
+      plan.push({ kind: 'nllb', id: NLLB_MODEL.id, dtype: { encoder_model: 'q4f16', decoder_model_merged: 'q4f16' }, device: 'webgpu', approxMB: 1254 })
+    plan.push(nllbWasm)
+  }
   return plan
 }
 
 /** The first translator to try (what the start dialog lists). */
 export function translatorChoice(translator: Translator, caps: DeviceCaps, avoid: AvoidList = {}): TranslatorChoice {
-  return translatorPlan(translator, caps, avoid)[0]!
+  return translatorPlan(translator, caps, avoid, true)[0]!
 }
 
 

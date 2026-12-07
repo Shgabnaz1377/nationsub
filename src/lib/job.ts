@@ -42,6 +42,10 @@ export interface JobOptions {
   translator?: Translator
   /** translators to try in order (default: the WASM one only) */
   translatorPlan?: TranslatorChoice[]
+  /** the plan to use when the translator has the memory to itself (after the speech model was released) */
+  translatorPlanAlone?: TranslatorChoice[]
+  /** ms to wait after the speech model is released, so the browser really takes its memory back (default 1500) */
+  settleMs?: number
   /** called once when no translator fits next to the speech model: translation waits until the speech model is released */
   onDefer?: (reasons: string[]) => void
   fallbackSpoken?: string
@@ -243,7 +247,8 @@ export class SubtitleJob {
     const { engine } = this.o
     if (this.deferred) {
       engine.releaseSpeech()
-      engine.restartTranslator()
+      await new Promise((r) => setTimeout(r, this.o.settleMs ?? 1500))
+      engine.restartTranslator(this.o.translatorPlanAlone)
       this.o.onEvent({ type: 'stage', stage: 'translating' })
       this.deferred = false
     }

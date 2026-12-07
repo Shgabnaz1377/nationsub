@@ -62,4 +62,4 @@ export type WorkerEvent =
   | ({ type: 'windowResult' } & WindowResult)
   | { type: 'translated'; id: number; texts: string[] }
   | { type: 'translatorFallback'; reason: string; from: string; fromKind: 'nllb' | 'gemma'; fromDevice: 'webgpu' | 'wasm'; to: string | null }
-  | { type: 'error'; message: string; /** set when no translator could be started */ code?: 'translatorUnavailable'; reasons?: string[] }
+  | { type: 'error'; message: string; /** set when no translator could be started */ code?: 'translatorUnavailable' | 'translatorLoadFailed'; reasons?: string[] }

@@ -131,7 +131,9 @@ function rememberFailure(kind: 'nllb' | 'gemma', device: 'webgpu' | 'wasm') {
 const transChoiceBestMb = computed(() => translatorChoice('best', caps.value).approxMB)
 const canBest = computed(() => quality.value === 'better' && bestTranslatorAvailable(caps.value) && wantsNllb.value)
 const translator = computed<Translator>(() => (canBest.value && useBest.value ? 'best' : 'standard'))
-const transPlan = computed(() => translatorPlan(translator.value, caps.value, avoid.value))
+// with the speech model loaded the small CPU translator goes first; alone (after the speech model is released) the faster one
+const transPlan = computed(() => translatorPlan(translator.value, caps.value, avoid.value, true))
+const transPlanAlone = computed(() => translatorPlan(translator.value, caps.value, avoid.value, false))
 const transChoice = computed(() => transPlan.value[0]!)
 const modelList = computed(() => {
   const list = [{ name: choice.value.id, mb: choice.value.approxMB }]
@@ -285,7 +287,7 @@ async function go() {
   void acquireWakeLock()
   if (!job || pendingResume) {
     job = new SubtitleJob({
-      file: file.value, target: target.value, spoken: spoken.value, fallbackSpoken: lastSpoken(), quality: quality.value, translator: translator.value, translatorPlan: transPlan.value, onDefer: () => { notice.value = t('translatorDeferred') }, range: range.value, engine, tracks,
+      file: file.value, target: target.value, spoken: spoken.value, fallbackSpoken: lastSpoken(), quality: quality.value, translator: translator.value, translatorPlan: transPlan.value, translatorPlanAlone: transPlanAlone.value, onDefer: () => { notice.value = t('translatorDeferred') }, range: range.value, engine, tracks,
       resume: pendingResume, onProgress: (p) => { progress.value = p; if (job) spokenResult.value = job.spoken }, onEvent,
     })
     if (pendingResume) {
