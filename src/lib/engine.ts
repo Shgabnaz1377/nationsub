@@ -1,9 +1,12 @@
-import type { RunRequest, WorkerEvent } from './protocol'
-import { mockRun } from './mockEngine'
+import type { StartRequest, WindowRequest, WindowResult, WorkerEvent } from './protocol'
+import { createMockEngine } from './mockEngine'
 
 export interface Engine {
-  run(req: RunRequest, onEvent: (e: WorkerEvent) => void): void
-  /** Stop everything immediately. */
+  /** Loads the models; resolves when ready. */
+  start(req: StartRequest, onEvent: (e: WorkerEvent) => void): Promise<void>
+  /** One window at a time. */
+  process(req: WindowRequest): Promise<WindowResult>
+  /** Stop everything immediately; pending promises reject with 'cancelled'. */
   cancel(): void
 }
 
@@ -11,31 +14,45 @@ export function createEngine(): Engine {
   // Smoke tests build with VITE_MOCK_WORKER=1 so CI never downloads models.
   if (import.meta.env.VITE_MOCK_WORKER) return createMockEngine()
   let worker: Worker | null = null
+  let pending: { resolve: (r: WindowResult) => void; reject: (e: Error) => void } | null = null
+  let ready: { resolve: () => void; reject: (e: Error) => void } | null = null
+  const failAll = (m: string) => {
+    pending?.reject(new Error(m))
+    ready?.reject(new Error(m))
+    pending = ready = null
+  }
   return {
-    run(req, onEvent) {
+    start(req, onEvent) {
       worker?.terminate()
       worker = new Worker(new URL('../worker/whisper.worker.ts', import.meta.url), { type: 'module' })
-      worker.onmessage = (e: MessageEvent<WorkerEvent>) => onEvent(e.data)
-      worker.onerror = (e) => onEvent({ type: 'error', message: e.message || 'Worker failed' })
-      worker.postMessage(req, [req.audio.buffer])
+      return new Promise<void>((resolve, reject) => {
+        ready = { resolve, reject }
+        worker!.onmessage = (e: MessageEvent<WorkerEvent>) => {
+          const ev = e.data
+          if (ev.type === 'ready') {
+            ready?.resolve()
+            ready = null
+          } else if (ev.type === 'windowResult') {
+            pending?.resolve(ev)
+            pending = null
+          } else if (ev.type === 'error') failAll(ev.message)
+          onEvent(ev)
+        }
+        worker!.onerror = (e) => failAll(e.message || 'Worker failed')
+        worker!.postMessage(req)
+      })
+    },
+    process(req) {
+      return new Promise<WindowResult>((resolve, reject) => {
+        if (!worker) return reject(new Error('cancelled'))
+        pending = { resolve, reject }
+        worker.postMessage(req, [req.audio.buffer])
+      })
     },
     cancel() {
       worker?.terminate()
       worker = null
-    },
-  }
-}
-
-function createMockEngine(): Engine {
-  let cancel: (() => void) | null = null
-  return {
-    run(req, onEvent) {
-      cancel?.()
-      cancel = mockRun(req, onEvent)
-    },
-    cancel() {
-      cancel?.()
-      cancel = null
+      failAll('cancelled')
     },
   }
 }
