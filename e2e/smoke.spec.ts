@@ -55,6 +55,13 @@ test('main flow: drop, confirm, run, edit, download, cancel, run again', async (
   await expect.poll(readVtt).toContain('ویرایش شد؟')
   expect(await readVtt()).toContain(String.fromCharCode(0x202b)) // RLE mark
 
+  // both languages are ONE list of cues: same count, same times, row for row
+  const rowsOf = () => page.getByTestId('row').evaluateAll((els) => els.map((e) => Array.from(e.querySelectorAll('input')).map((i) => (i as HTMLInputElement).value).join('-')))
+  const translatedRows = await rowsOf()
+  await page.getByTestId('view-original').click()
+  expect(await rowsOf()).toEqual(translatedRows)
+  await page.getByTestId('view-translated').click()
+
   // switch to the original text
   await page.getByTestId('view-original').click()
   await expect(page.getByTestId('row-text').first()).toHaveValue(/Hello/)

@@ -74,8 +74,10 @@ export const resumeStore = {
     }
   },
   async put(rec: ResumeRecord): Promise<boolean> {
+    // copy NOW: the caller's arrays keep changing while we wait for the database to open
+    const data = JSON.parse(JSON.stringify(rec)) as ResumeRecord
     try {
-      await tx('readwrite', (s) => s.put(JSON.parse(JSON.stringify(rec))))
+      await tx('readwrite', (s) => s.put(data))
       return true
     } catch {
       return false

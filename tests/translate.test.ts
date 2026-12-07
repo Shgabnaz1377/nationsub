@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { splitSentences } from '../src/lib/sentences'
 import { applyGlossary, GLOSSARY } from '../src/lib/glossary'
-import { joinTranslation, planTranslation } from '../src/lib/translatePlan'
+import { joinTranslation, planTranslation, sanitizeTranslation } from '../src/lib/translatePlan'
 import { parseClock, rangeDone, rangeWindows, resolveRange } from '../src/lib/range'
 
 describe('splitSentences', () => {
@@ -121,5 +121,22 @@ describe('range windows', () => {
     expect(rangeDone(2, 60, 200)).toBe(18) // window 2 ends at 78 s; range began at 60
     expect(rangeDone(0, 60, 200)).toBe(0)
     expect(rangeDone(100, 60, 200)).toBe(140) // clipped to the range end
+  })
+})
+
+describe('sanitizeTranslation', () => {
+  it('caps a runaway to a length relative to its source', () => {
+    const runaway = Array.from({ length: 60 }, (_, i) => `n${i}`).join(', ')
+    expect(sanitizeTranslation('yek do se chahar panj', runaway).split(/\s+/).length).toBe(Math.ceil(5 * 2.5) + 3)
+  })
+  it('collapses loops and leaves normal answers alone', () => {
+    expect(sanitizeTranslation('نه', 'No no no no no')).toBe('No')
+    expect(sanitizeTranslation('میخوام برم', "I'm going to go.")).toBe("I'm going to go.")
+    expect(sanitizeTranslation('', '')).toBe('')
+  })
+  it('keeps one output per input piece, in order, when joining', () => {
+    const plan = planTranslation(['الف. ب.', 'ج', ''], 'fa')
+    const out = joinTranslation(plan, ['A.', 'B.', 'C'])
+    expect(out).toEqual(['A. B.', 'C', ''])
   })
 })

@@ -19,11 +19,24 @@ export function planTranslation(texts: string[], fromLang: string): TranslationP
   return { segments, groups }
 }
 
+/**
+ * Translators sometimes run away: a counting scene "one two three..." turns into a long
+ * enumeration, or a phrase loops. The output of one piece may never be much longer than its
+ * source, and loops are collapsed. Words, not tokens, so it works for every language pair.
+ */
+export function sanitizeTranslation(source: string, output: string): string {
+  const text = collapseRepeats(output.trim())
+  const words = text.split(/\s+/).filter(Boolean)
+  const srcWords = source.split(/\s+/).filter(Boolean).length
+  const limit = Math.ceil(srcWords * 2.5) + 3
+  return words.length > limit ? words.slice(0, limit).join(' ') : text
+}
+
 /** Put the translated pieces back together, one string per input text. */
 export function joinTranslation(plan: TranslationPlan, translated: string[]): string[] {
   return plan.groups.map((g) =>
     g
-      .map((i) => (translated[i] ?? '').trim())
+      .map((i) => sanitizeTranslation(plan.segments[i] ?? '', translated[i] ?? ''))
       .filter(Boolean)
       .join(' '),
   )
