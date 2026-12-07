@@ -1,7 +1,7 @@
 {
   "name": "nationsub",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.3.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -11,7 +11,9 @@
     "typecheck": "vue-tsc --noEmit",
     "test": "vitest run",
     "e2e": "playwright test --trace off",
-    "mirror:manifest": "node --experimental-strip-types scripts/make-mirror-manifest.ts"
+    "mirror:manifest": "node --experimental-strip-types scripts/make-mirror-manifest.ts",
+    "mirror:restore": "node scripts/restore-layout.mjs",
+    "vlc-pack": "node --experimental-strip-types scripts/make-vlc-pack.ts"
   },
   "dependencies": {
     "@fontsource/vazirmatn": "^5.3.1",

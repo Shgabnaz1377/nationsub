@@ -148,3 +148,4 @@ footer { text-align: center; padding: 20px 0 8px; } footer a { color: var(--acce
   .app { padding-top: max(6px, env(safe-area-inset-top)); }
   h1 { font-size: 1.1rem; margin: 6px 0; }
 }
+footer { display: grid; justify-items: center; gap: 0; } .ver { color: var(--muted); }
