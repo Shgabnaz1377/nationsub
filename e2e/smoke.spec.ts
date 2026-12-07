@@ -269,3 +269,57 @@ test('Quality: Better by default for Persian and auto-detect, with the hint on B
   await page.getByTestId('spoken').selectOption('auto')
   await expect(quality).toHaveValue('fast')
 })
+
+test.describe('language auto-detection that is not sure', () => {
+  const wav = async () => longWav(3 * 60)
+
+  test('shows a prominent "set it by hand" alert; one tap restarts with the right language', async ({ page }) => {
+    test.setTimeout(90_000)
+    await page.addInitScript(() => { window.__mockUnsure = true })
+    await page.goto('./')
+    await page.getByTestId('file').setInputFiles(await wav())
+    await expect(page.getByTestId('duration')).toBeVisible()
+    await page.getByTestId('target').selectOption('it')
+    await page.getByTestId('make').click()
+    await page.getByTestId('confirm-go').click()
+    const alert = page.getByTestId('detect-unsure')
+    await expect(alert).toBeVisible()
+    await expect(alert).toContainText('Not sure which language')
+    await expect(alert).toContainText('best guess: English')
+    await expect(alert).not.toContainText('your last choice') // nothing remembered yet
+    for (const code of ['en', 'it', 'fa']) await expect(page.getByTestId(`set-lang-${code}`)).toBeVisible()
+    // one tap: stop the wrong run, run again with Persian
+    await page.getByTestId('set-lang-fa').click()
+    await expect(page.getByTestId('new-file')).toBeVisible({ timeout: 60_000 })
+    await expect(page.getByTestId('view-original')).toContainText('فارسی')
+    expect(await page.evaluate(() => localStorage.getItem('nationsub:lastSpoken'))).toBe('fa')
+    expect(await page.evaluate(() => window.__mockLog?.[0])).toBe(0) // it started again from the beginning, not from the wrong run's place
+  })
+
+  test('uses the last choice instead of a shaky guess, and says so', async ({ page }) => {
+    test.setTimeout(90_000)
+    await page.addInitScript(() => { window.__mockUnsure = true; localStorage.setItem('nationsub:lastSpoken', 'fa') })
+    await page.goto('./')
+    await page.getByTestId('file').setInputFiles(await wav())
+    await expect(page.getByTestId('duration')).toBeVisible()
+    await page.getByTestId('target').selectOption('it')
+    await page.getByTestId('make').click()
+    await page.getByTestId('confirm-go').click()
+    await expect(page.getByTestId('detect-unsure')).toContainText('Using فارسی, your last choice')
+    await expect(page.getByTestId('new-file')).toBeVisible({ timeout: 60_000 })
+    await expect(page.getByTestId('view-original')).toContainText('فارسی') // the run used Persian, not the wrong guess
+  })
+
+  test('a sure detection shows no alert and is remembered for next time', async ({ page }) => {
+    test.setTimeout(90_000)
+    await page.goto('./')
+    await page.getByTestId('file').setInputFiles(await wav())
+    await expect(page.getByTestId('duration')).toBeVisible()
+    await page.getByTestId('target').selectOption('it')
+    await page.getByTestId('make').click()
+    await page.getByTestId('confirm-go').click()
+    await expect(page.getByTestId('new-file')).toBeVisible({ timeout: 60_000 })
+    await expect(page.getByTestId('detect-unsure')).toHaveCount(0)
+    expect(await page.evaluate(() => localStorage.getItem('nationsub:lastSpoken'))).toBe('en')
+  })
+})

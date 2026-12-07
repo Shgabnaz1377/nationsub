@@ -1,11 +1,13 @@
 import { CueAssembler } from './assembler'
-import type { Quality, Translator } from './config'
+import { translatorPlan, type Quality, type Translator, type TranslatorChoice } from './config'
 import type { Engine } from './engine'
 import { estimateRemaining } from './estimate'
 import type { WindowResult, WorkerEvent } from './protocol'
 import { rangeDone, rangeWindows, type Range } from './range'
 import { resumeKey, resumeStore, type ResumeRecord } from './resumeStore'
 import { wrapText, type Cue } from './segments'
+import { AudioDecodeError } from './audio'
+import { TranslatorUnavailableError } from './translatorChain'
 import { openAudioSource, type AudioSource } from './source'
 import { joinTranslation, planTranslation } from './translatePlan'
 import { HOP_S, isSilent, windowCount } from './windows'
@@ -28,6 +30,8 @@ export interface Progress {
   eta: number | null
   /** movie seconds per second of waiting, measured this session */
   speed: number | null
+  /** set while the lines are being translated after the transcription (low-memory mode) */
+  translating?: { done: number; total: number }
 }
 
 export interface JobOptions {
@@ -36,6 +40,11 @@ export interface JobOptions {
   spoken: string
   quality: Quality
   translator?: Translator
+  /** translators to try in order (default: the WASM one only) */
+  translatorPlan?: TranslatorChoice[]
+  /** called once when no translator fits next to the speech model: translation waits until the speech model is released */
+  onDefer?: (reasons: string[]) => void
+  fallbackSpoken?: string
   engine: Engine
   tracks: Tracks
   /** only this part of the film (cue times stay relative to the whole film) */
@@ -49,6 +58,18 @@ export interface JobOptions {
 }
 
 export type JobOutcome = 'done' | 'cancelled'
+
+/** What happened to each piece of the film, so "no speech" can say WHY. */
+export interface JobStats {
+  /** pieces of audio read from the file */
+  read: number
+  /** skipped because the sound there is silent (or lies outside the chosen range) */
+  silent: number
+  /** sent to the speech model, which returned no text */
+  empty: number
+  /** sent to the speech model, which returned text */
+  withText: number
+}
 
 declare global {
   interface Window {
@@ -68,6 +89,10 @@ export class SubtitleJob {
   private asmO: CueAssembler
   private cancelled = false
   private persistChain: Promise<void> = Promise.resolve()
+  stats: JobStats = { read: 0, silent: 0, empty: 0, withText: 0 }
+  /** no translator fits next to the speech model: transcribe first, then free it and translate */
+  deferred = false
+  private lastProgress: Progress = { done: 0, total: null, eta: null, speed: null }
   private gen: AsyncGenerator<unknown> | null = null
   private source: AudioSource | null = null
   private range: Range | null
@@ -198,6 +223,40 @@ export class SubtitleJob {
     })
   }
 
+  /**
+   * Translate now; if no translator can start next to the speech model (out of memory), remember that and
+   * carry on transcribing: the lines are translated after the speech model has been released.
+   */
+  private async translateOrDefer(cues: Cue[]): Promise<void> {
+    if (this.deferred) return
+    try {
+      await this.translateCues(cues)
+    } catch (e) {
+      if (!(e instanceof TranslatorUnavailableError)) throw e
+      this.deferred = true
+      this.o.onDefer?.(e.reasons)
+    }
+  }
+
+  /** After the transcription: free the speech model if it was in the way, then translate what is still missing. */
+  private async translateRemaining(missing: Cue[]): Promise<void> {
+    const { engine } = this.o
+    if (this.deferred) {
+      engine.releaseSpeech()
+      engine.restartTranslator()
+      this.o.onEvent({ type: 'stage', stage: 'translating' })
+      this.deferred = false
+    }
+    const total = missing.length
+    for (let i = 0; i < total; i += 6) {
+      if (this.cancelled) return
+      // a failure here is real (no translator starts even with the memory free): it propagates with its reasons
+      await this.translateCues(missing.slice(i, i + 6))
+      this.o.onProgress({ ...this.lastProgress, translating: { done: Math.min(total, i + 6), total } })
+      await this.persist()
+    }
+  }
+
   /** Runs (or continues) until the end of the range, or until cancel(). */
   async run(): Promise<JobOutcome> {
     this.cancelled = false
@@ -216,6 +275,7 @@ export class SubtitleJob {
     const lastWindow = Number.isFinite(to) ? last : Infinity
     if (this.nextWindow < first) this.nextWindow = first
     const startWindow = this.nextWindow
+    this.stats = { read: 0, silent: 0, empty: 0, withText: 0 }
     const startDone = rangeDone(startWindow - 1, from, to)
     const wallStart = Date.now()
     const rangeLength = Number.isFinite(to) ? to - from : null
@@ -230,24 +290,25 @@ export class SubtitleJob {
     const complete = async (k: number) => {
       const done = rangeLength === null ? k * HOP_S : rangeDone(k, from, to)
       const elapsed = (Date.now() - wallStart) / 1000
-      this.o.onProgress({
+      this.lastProgress = {
         done,
         total: rangeLength,
         eta: rangeLength === null ? null : estimateRemaining(done - startDone, rangeLength - startDone, elapsed),
         speed: done - startDone > 0 && elapsed > 0.5 ? (done - startDone) / elapsed : null,
-      })
+      }
+      this.o.onProgress(this.lastProgress)
       await this.persist()
     }
 
     try {
-      engine.startTranslator({ type: 'tstart', translator: this.o.translator ?? 'standard', target: this.o.target }, this.o.onEvent)
-      await engine.start({ type: 'start', quality: this.o.quality, spoken: this.spoken }, this.o.onEvent)
+      engine.startTranslator({ type: 'tstart', plan: this.o.translatorPlan ?? translatorPlan('standard', { webgpu: false, f16: false }), target: this.o.target }, this.o.onEvent)
+      await engine.start({ type: 'start', quality: this.o.quality, spoken: this.spoken, fallbackSpoken: this.o.fallbackSpoken }, this.o.onEvent)
       // cues saved without a translation (a stopped run) are translated first
       if (this.translating) {
         const missing = this.o.tracks.original.filter((c) => c.translation === undefined)
         if (missing.length) {
           inflight++
-          queue = queue.then(() => this.translateCues(missing)).catch((e) => { queueError ??= e }).finally(() => { inflight--; wake() })
+          queue = queue.then(() => this.translateOrDefer(missing)).catch((e) => { queueError ??= e }).finally(() => { inflight--; wake() })
         }
       }
       const gen = source.windows(startWindow, (p) => stats && (stats.peakBuffered = Math.max(stats.peakBuffered, p)), lastWindow)
@@ -261,10 +322,17 @@ export class SubtitleJob {
         if (queueError) throw queueError
         const keepFrom = Math.max(w.keepFrom, from)
         const keepTo = Math.min(w.keepTo, to)
-        const result: WindowResult = isSilent(w.audio) || keepTo <= keepFrom
+        this.stats.read++
+        const skip = isSilent(w.audio) || keepTo <= keepFrom
+        if (skip) this.stats.silent++
+        const result: WindowResult = skip
           ? { index: w.index, spoken: this.spoken, original: [] }
           : await engine.process({ type: 'window', index: w.index, audioFrom: w.audioFrom, audio: w.audio, keepFrom, keepTo })
         if (this.cancelled) return this.stop()
+        if (!skip) {
+          if (result.original.length) this.stats.withText++
+          else this.stats.empty++
+        }
         const added = this.applyOriginal(result)
         this.nextWindow = w.index + 1
         if (stats) {
@@ -277,7 +345,7 @@ export class SubtitleJob {
         queue = queue
           .then(async () => {
             if (this.cancelled) return
-            if (needsTranslation) await this.translateCues(added)
+            if (needsTranslation) await this.translateOrDefer(added)
             if (this.cancelled) return
             await complete(w.index)
           })
@@ -290,17 +358,24 @@ export class SubtitleJob {
           })
       }
       if (this.cancelled) return this.stop()
+      // The audio could not be read at all (nothing came out of the file): that is an error, not "no speech".
+      if (this.stats.read === 0 && this.nextWindow <= lastWindow) throw new AudioDecodeError('noAudio', 'noAudio')
       await queue // let the translator catch up
       if (queueError) throw queueError
       if (this.cancelled) return this.stop()
-      const last = this.finish()
-      if (this.translating) await this.translateCues(last)
+      this.finish()
+      if (this.translating) {
+        const missing = this.o.tracks.original.filter((c) => c.translation === undefined)
+        if (missing.length) await this.translateRemaining(missing)
+      }
+      if (this.cancelled) return this.stop()
       const end = rangeLength ?? this.nextWindow * HOP_S
       this.o.onProgress({ done: end, total: rangeLength, eta: 0, speed: null })
       await this.persist()
       return 'done'
     } catch (e) {
       if (this.cancelled || (e instanceof Error && e.message === 'cancelled')) return this.stop()
+      await this.persist() // whatever was transcribed is kept, so nothing is lost when something goes wrong
       throw e
     } finally {
       source.dispose()

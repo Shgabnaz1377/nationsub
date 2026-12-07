@@ -4,6 +4,8 @@ name: Real-model check (manual)
 # Headless Chromium has no WebGPU, so this checks the WASM path; the WebGPU path needs a real GPU (check by hand).
 on:
   workflow_dispatch:
+  push:
+    branches: ['lab/real-**']
 
 permissions:
   contents: read
@@ -19,7 +21,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: sudo apt-get update && sudo apt-get install -y espeak-ng
+      - run: sudo apt-get update && sudo apt-get install -y espeak-ng ffmpeg
       - run: npx playwright install --with-deps chromium
       - run: npm run build
       - run: node scripts/real-model-check.mjs

@@ -1,5 +1,6 @@
 import type { Engine } from './engine'
 import type { WindowResult, WorkerEvent } from './protocol'
+import { TranslatorUnavailableError } from './translatorChain'
 import { keepChunks } from './windows'
 
 declare global {
@@ -8,6 +9,18 @@ declare global {
     __mockLog?: number[]
     /** mock-only: how many translate() calls were made */
     __mockTranslateCalls?: number
+    /** mock-only: make language auto-detection "not sure" */
+    __mockUnsure?: boolean
+    /** mock-only: the speech model returns no text at all */
+    __mockEmpty?: boolean
+    /** mock-only: the worker reports an error event while carrying on */
+    __mockWorkerError?: string
+    /** mock-only: the translator cannot start while the speech model is loaded (it works after releaseSpeech) */
+    __mockTranslatorNeedsRoom?: boolean
+    /** mock-only: the translator can never start */
+    __mockTranslatorDead?: boolean
+    /** mock-only: log of what the engine was asked, in order */
+    __mockEvents?: string[]
   }
 }
 
@@ -17,6 +30,8 @@ export function createMockEngine(): Engine {
   let rejectors: Array<(e: Error) => void> = []
   let cfg = { spoken: 'en' }
   let translatorTarget = 'en'
+  let speechLoaded = false
+  const note = (s: string) => (window.__mockEvents ??= []).push(s)
   let emitEvent: (e: WorkerEvent) => void = () => undefined
   const later = <T>(ms: number, fn: () => T) =>
     new Promise<T>((resolve, reject) => {
@@ -26,14 +41,18 @@ export function createMockEngine(): Engine {
   return {
     async start(req, onEvent) {
       window.__mockLog = []
+      window.__mockEvents = []
+      speechLoaded = true
       window.__mockTranslateCalls = 0
-      cfg = { spoken: req.spoken === 'auto' ? 'en' : req.spoken }
+      const unsure = req.spoken === 'auto' && !!window.__mockUnsure
+      cfg = { spoken: req.spoken === 'auto' ? (unsure ? (req.fallbackSpoken ?? 'en') : 'en') : req.spoken }
       const emit = (emitEvent = (e: WorkerEvent) => onEvent(e))
       emit({ type: 'device', device: 'wasm' })
       emit({ type: 'stage', stage: 'loading' })
       await later(100, () => emit({ type: 'file', file: 'mock.onnx', loaded: 50, total: 100, done: false }))
       await later(900, () => emit({ type: 'file', file: 'mock.onnx', loaded: 100, total: 100, done: true }))
-      if (req.spoken === 'auto') emit({ type: 'detected', lang: cfg.spoken, confident: true })
+      if (req.spoken === 'auto') emit({ type: 'detected', lang: cfg.spoken, confident: !unsure, guess: 'en', usedFallback: unsure && !!req.fallbackSpoken })
+      if (window.__mockWorkerError) emit({ type: 'error', message: window.__mockWorkerError })
       emit({ type: 'ready' })
     },
     async process(req) {
@@ -47,14 +66,27 @@ export function createMockEngine(): Engine {
         for (let t = from; t + 2 <= to; t += 6) chunks.push({ text: `${prefix} ${req.index}.${Math.round(t)}`, timestamp: [t, t + 2] as [number, number] })
         return keepChunks(chunks, req.keepFrom, req.keepTo)
       }
-      return later<WindowResult>(30, () => ({ index: req.index, spoken: cfg.spoken, original: make('Hello') }))
+      return later<WindowResult>(30, () => ({ index: req.index, spoken: cfg.spoken, original: window.__mockEmpty ? [] : make('Hello') }))
     },
     startTranslator(req) {
       translatorTarget = req.target
     },
     translate(_spoken, texts) {
       window.__mockTranslateCalls = (window.__mockTranslateCalls ?? 0) + 1
+      if (window.__mockTranslatorDead || (window.__mockTranslatorNeedsRoom && speechLoaded)) {
+        note('translate refused')
+        emitEvent({ type: 'translatorFallback', reason: "Can't create a session. ERROR_CODE: 6, ERROR_MESSAGE: std::bad_alloc", from: 'NLLB 4-bit on WebGPU', fromKind: 'nllb', fromDevice: 'webgpu', to: 'NLLB int8 on WASM' })
+        return Promise.reject(new TranslatorUnavailableError(["NLLB q4f16 on WebGPU: Can't create a session. ERROR_CODE: 6, ERROR_MESSAGE: std::bad_alloc", "NLLB q8 on WASM: Can't create a session. ERROR_CODE: 6, ERROR_MESSAGE: std::bad_alloc"]))
+      }
+      note('translate ok')
       return later(40, () => texts.map((t) => `${translatorTarget === 'fa' ? 'سلام' : 'Hello again'} ${t}`))
+    },
+    releaseSpeech() {
+      speechLoaded = false
+      note('speech released')
+    },
+    restartTranslator() {
+      note('translator restarted')
     },
     cancel() {
       timers.forEach(clearTimeout)

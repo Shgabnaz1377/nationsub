@@ -115,8 +115,10 @@ async function doWindow(w: WindowRequest) {
   if (spoken === 'auto') {
     // first window that really has sound decides the language
     const d = await detectLanguage(asr, w.audio)
-    spoken = d.lang
-    post({ type: 'detected', lang: d.lang, confident: d.confident })
+    // Not sure? Prefer what the user chose last time over a shaky guess (the app also shows a "set it by hand" alert).
+    const usedFallback = !d.confident && !!cfg.fallbackSpoken
+    spoken = usedFallback ? cfg.fallbackSpoken! : d.lang
+    post({ type: 'detected', lang: spoken, confident: d.confident, guess: d.lang, usedFallback })
   }
   post({ type: 'stage', stage: 'listening' })
   const original = keepChunks(shiftChunks(await transcribe(asr, w.audio, spoken), w.audioFrom), w.keepFrom, w.keepTo)

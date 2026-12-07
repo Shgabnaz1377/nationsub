@@ -1,0 +1,23 @@
+name: NLLB lab (experiment)
+
+# Not part of the product: runs real NLLB on a few sentences with different settings to find why translations contain junk.
+on:
+  workflow_dispatch:
+  push:
+    branches: ['lab/**']
+
+permissions:
+  contents: read
+
+jobs:
+  lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node scripts/nllb-lab.mjs

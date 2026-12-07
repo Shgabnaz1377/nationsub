@@ -49,44 +49,61 @@ export async function openAudioSource(file: File): Promise<AudioSource> {
       dispose: () => inp.dispose(),
       async *windows(startWindow, onStats, endWindow = Infinity) {
         const startSec = audioStart(startWindow)
-        const windower = new Windower(startWindow)
-        const rs = new Resampler(sampleRate)
-        let pos = startSec // movie time of the next input frame we expect
-        for await (const sample of sink.samples(startSec)) {
-          let mono = toMono(sample)
-          let ts = sample.timestamp
-          sample.close()
-          const rate = sampleRate
-          // trim the part before the requested start
-          if (ts + mono.length / rate <= startSec) continue
-          if (ts < startSec) {
-            mono = mono.subarray(Math.round((startSec - ts) * rate))
-            ts = startSec
-          }
-          // fill gaps with silence so the timeline never drifts
-          if (ts - pos > 0.05) {
-            let gap = Math.round((ts - pos) * rate)
-            while (gap > 0) {
-              const n = Math.min(gap, rate * 5)
-              for (const w of windower.push(rs.process(new Float32Array(n)))) {
-                if (w.index > endWindow) return
-                yield w
-                if (w.index === endWindow) return
-              }
-              gap -= n
+        const rate = sampleRate
+        /** One pass over the audio, beginning the read at `readFrom`; windows before `startSec` are skipped. */
+        async function* pass(readFrom: number): AsyncGenerator<AudioWindow> {
+          const windower = new Windower(startWindow)
+          const rs = new Resampler(sampleRate)
+          let pos = startSec // movie time of the next input frame we expect
+          for await (const sample of sink.samples(readFrom)) {
+            const sampleEnd = sample.timestamp + sample.numberOfFrames / rate
+            // skip what lies before the requested start without decoding it further
+            if (sampleEnd <= startSec) {
+              sample.close()
+              continue
             }
+            let mono = toMono(sample)
+            let ts = sample.timestamp
+            sample.close()
+            if (ts < startSec) {
+              mono = mono.subarray(Math.round((startSec - ts) * rate))
+              ts = startSec
+            }
+            // fill gaps with silence so the timeline never drifts
+            if (ts - pos > 0.05) {
+              let gap = Math.round((ts - pos) * rate)
+              while (gap > 0) {
+                const n = Math.min(gap, rate * 5)
+                for (const w of windower.push(rs.process(new Float32Array(n)))) {
+                  if (w.index > endWindow) return
+                  yield w
+                  if (w.index === endWindow) return
+                }
+                gap -= n
+              }
+            }
+            for (const w of windower.push(rs.process(mono))) {
+              if (w.index > endWindow) return
+              yield w
+              if (w.index === endWindow) return
+            }
+            pos = ts + mono.length / rate
+            onStats?.(windower.peakBuffered)
           }
-          for (const w of windower.push(rs.process(mono))) {
+          for (const w of windower.flush()) {
             if (w.index > endWindow) return
             yield w
-            if (w.index === endWindow) return
           }
-          pos = ts + mono.length / rate
-          onStats?.(windower.peakBuffered)
         }
-        for (const w of windower.flush()) {
-          if (w.index > endWindow) return
-          yield w
+        // Jump straight to the start. Some files do not seek (or seek to nothing): then read from the very
+        // beginning and skip ahead, which is slower but always works.
+        let produced = 0
+        for (const readFrom of startSec > 0 ? [startSec, 0] : [0]) {
+          for await (const w of pass(readFrom)) {
+            produced++
+            yield w
+          }
+          if (produced > 0) return
         }
       },
     }

@@ -6,7 +6,7 @@ import Logo from './components/Logo.vue'
 import { t, uiLang, setUiLang, uiDir, UI_STRINGS } from './i18n'
 import { LANGUAGES, getLanguage, isRtl } from './lib/languages'
 import { AudioDecodeError } from './lib/audio'
-import { bestTranslatorAvailable, defaultQuality, needsNllb, translatorChoice, whisperChoice, type DeviceCaps, type Quality, type Translator } from './lib/config'
+import { bestTranslatorAvailable, defaultQuality, needsNllb, translatorChoice, translatorPlan, whisperChoice, type AvoidList, type DeviceCaps, type Quality, type Translator } from './lib/config'
 import { detectCaps } from './lib/device'
 import { resolveOverlaps, type Cue } from './lib/segments'
 import { downloadName, toSrt, toVtt } from './lib/subtitles'
@@ -38,7 +38,16 @@ const notice = ref('')
 const device = ref<'webgpu' | 'wasm' | ''>('')
 const caps = ref<DeviceCaps>({ webgpu: false, f16: false })
 const stage = ref<'preparing' | 'loading' | 'listening' | 'translating'>('preparing')
-const detected = ref<{ lang: string; confident: boolean } | null>(null)
+const detected = ref<{ lang: string; confident: boolean; guess: string; usedFallback: boolean } | null>(null)
+
+// the language she last chose or confirmed: used when auto-detection is not sure
+const LAST_SPOKEN_KEY = 'nationsub:lastSpoken'
+function lastSpoken(): string | undefined {
+  try { const v = localStorage.getItem(LAST_SPOKEN_KEY); return v && LANGUAGES.some((l) => l.code === v) ? v : undefined } catch { return undefined }
+}
+function rememberSpoken(code: string) {
+  try { localStorage.setItem(LAST_SPOKEN_KEY, code) } catch { /* ignore */ }
+}
 const files = reactive<Record<string, { loaded: number; total: number; done: boolean }>>({})
 const progress = ref<Progress>({ done: 0, total: null, eta: null, speed: null })
 const rangeFrom = ref('')
@@ -110,10 +119,19 @@ watch(() => tracks.original, () => {
 // ---- models / estimate for the confirm dialog
 const choice = computed(() => whisperChoice(quality.value, caps.value))
 const wantsNllb = computed(() => needsNllb(spoken.value, target.value))
+// translators that failed on this computer before (out of memory) are not tried, nor re-downloaded, again
+const AVOID_KEY = 'nationsub:avoidTranslators'
+const avoid = ref<AvoidList>((() => { try { return JSON.parse(localStorage.getItem(AVOID_KEY) ?? '{}') as AvoidList } catch { return {} } })())
+function rememberFailure(kind: 'nllb' | 'gemma', device: 'webgpu' | 'wasm') {
+  if (kind === 'gemma') avoid.value = { ...avoid.value, gemma: true }
+  else if (device === 'webgpu') avoid.value = { ...avoid.value, nllbWebgpu: true }
+  try { localStorage.setItem(AVOID_KEY, JSON.stringify(avoid.value)) } catch { /* ignore */ }
+}
 const transChoiceBestMb = computed(() => translatorChoice('best', caps.value).approxMB)
 const canBest = computed(() => quality.value === 'better' && bestTranslatorAvailable(caps.value) && wantsNllb.value)
 const translator = computed<Translator>(() => (canBest.value && useBest.value ? 'best' : 'standard'))
-const transChoice = computed(() => translatorChoice(translator.value, caps.value))
+const transPlan = computed(() => translatorPlan(translator.value, caps.value, avoid.value))
+const transChoice = computed(() => transPlan.value[0]!)
 const modelList = computed(() => {
   const list = [{ name: choice.value.id, mb: choice.value.approxMB }]
   if (wantsNllb.value) list.push({ name: transChoice.value.id, mb: transChoice.value.approxMB })
@@ -170,7 +188,7 @@ function onDrop(e: DragEvent) { e.preventDefault(); void setFile(e.dataTransfer?
 
 function fail(e: unknown) {
   if (e instanceof AudioDecodeError) {
-    error.value = t(({ tooLong: 'errTooLong', tooLongSmall: 'errTooLongSmall', empty: 'errEmpty', bigUnsupported: 'errBig', decode: 'errDecode' } as const)[e.code])
+    error.value = t(({ tooLong: 'errTooLong', tooLongSmall: 'errTooLongSmall', empty: 'errEmpty', bigUnsupported: 'errBig', decode: 'errDecode', noAudio: 'errNoAudio' } as const)[e.code])
   } else error.value = t('errRun', { m: e instanceof Error ? e.message : String(e) })
 }
 
@@ -198,12 +216,12 @@ function begin(fresh: boolean) {
   }
   allConfirmedNow.value = allConfirmed()
   if (!allConfirmedNow.value || isLong.value) { phase.value = 'confirm'; return }
-  void go()
+  runPromise = go()
 }
 function openSaved() {
   if (!file.value || !saved.value) return
   pendingResume = saved.value
-  void go()
+  runPromise = go()
 }
 
 let wakeLock: { release(): Promise<void> } | null = null
@@ -233,13 +251,14 @@ onBeforeUnmount(() => {
 async function go() {
   if (!file.value) return
   detected.value = null
+  lastWorkerError = ''
   Object.keys(files).forEach((k) => delete files[k])
   stage.value = 'preparing'
   phase.value = 'running'
   void acquireWakeLock()
   if (!job || pendingResume) {
     job = new SubtitleJob({
-      file: file.value, target: target.value, spoken: spoken.value, quality: quality.value, translator: translator.value, range: range.value, engine, tracks,
+      file: file.value, target: target.value, spoken: spoken.value, fallbackSpoken: lastSpoken(), quality: quality.value, translator: translator.value, translatorPlan: transPlan.value, onDefer: () => { notice.value = t('translatorDeferred') }, range: range.value, engine, tracks,
       resume: pendingResume, onProgress: (p) => { progress.value = p; if (job) spokenResult.value = job.spoken }, onEvent,
     })
     if (pendingResume) {
@@ -257,7 +276,7 @@ async function go() {
     const outcome = await job.run()
     if (outcome === 'done') {
       markConfirmed()
-      if (!tracks.original.length) { phase.value = 'idle'; error.value = t('noSpeech'); return }
+      if (!tracks.original.length) { phase.value = 'idle'; error.value = noSpeechMessage(job.stats); return }
       phase.value = 'done'
     } else {
       phase.value = hasCues.value || (job.nextWindow > 0) ? 'paused' : 'idle'
@@ -271,13 +290,26 @@ async function go() {
   }
 }
 
+// "No speech" must say why. A worker error always wins over that message.
+let lastWorkerError = ''
+function noSpeechMessage(s: { read: number; silent: number; empty: number; withText: number }) {
+  if (lastWorkerError) return t('errRun', { m: lastWorkerError })
+  const where = range.value ? t('noSpeechIn', { a: formatClock(range.value.from), b: formatClock(range.value.to) }) : t('noSpeech')
+  if (s.read > 0 && s.silent === s.read) return where + ' ' + t('noSpeechAllSilent', { n: s.read })
+  return where + ' ' + t('noSpeechDetail', { n: s.read, s: s.silent, e: s.empty })
+}
+
 function onEvent(e: WorkerEvent) {
   switch (e.type) {
     case 'device': device.value = e.device; break
     case 'stage': stage.value = e.stage; break
     case 'file': files[e.file] = { loaded: e.loaded, total: e.total, done: e.done }; break
-    case 'translatorFallback': notice.value = t('translatorFallback'); break
-    case 'detected': detected.value = { lang: e.lang, confident: e.confident }; spokenResult.value = e.lang; break
+    case 'translatorFallback':
+      rememberFailure(e.fromKind, e.fromDevice)
+      notice.value = e.to ? t('translatorFellBack', { from: e.from, to: e.to, why: e.reason.slice(0, 160) }) : t('translatorFallback')
+      break
+    case 'error': lastWorkerError = e.message; break
+    case 'detected': detected.value = { lang: e.lang, confident: e.confident, guess: e.guess, usedFallback: e.usedFallback }; spokenResult.value = e.lang; if (e.confident) rememberSpoken(e.lang); break
     case 'windowResult': markConfirmed(); break
   }
 }
@@ -286,7 +318,21 @@ let shownTranslated = false
 watch(hasTranslation, (v) => { if (v && !shownTranslated) { shownTranslated = true; view.value = 'translated' } if (!v) shownTranslated = false })
 
 function cancel() { job?.cancel() }
-function continueRun() { error.value = ''; void go() }
+
+// "Not sure which language" -> one tap: stop, forget the wrong start, run again with that language
+let runPromise: Promise<void> = Promise.resolve()
+async function restartWithLanguage(code: string) {
+  const j = job
+  j?.cancel()
+  await runPromise
+  if (j?.key) await resumeStore.delete(j.key)
+  spoken.value = code
+  rememberSpoken(code)
+  resetResult()
+  runPromise = go()
+}
+function confirmGo() { runPromise = go() }
+function continueRun() { error.value = ''; runPromise = go() }
 function startOverFromPaused() { if (job?.key) void resumeStore.delete(job.key); resetResult(); phase.value = 'idle' }
 
 // ---- editor
@@ -315,7 +361,8 @@ function save(ext: 'srt' | 'vtt') {
 
 async function clearModels() {
   try { await caches.delete('transformers-cache') } catch { /* ignore */ }
-  try { Object.keys(localStorage).filter((k) => k.startsWith('nationsub:downloaded:')).forEach((k) => localStorage.removeItem(k)) } catch { /* ignore */ }
+  try { Object.keys(localStorage).filter((k) => k.startsWith('nationsub:downloaded:') || k === AVOID_KEY).forEach((k) => localStorage.removeItem(k)) } catch { /* ignore */ }
+  avoid.value = {}
   notice.value = t('cleared')
 }
 
@@ -326,6 +373,8 @@ const needsTranslate = computed(() => wantsNllb.value)
 const mb = (n: number) => (n / 1048576).toFixed(1)
 const shownFiles = computed(() => Object.entries(files).filter(([, f]) => stage.value === 'loading' || !f.done))
 const spokenName = computed(() => (detected.value ? getLanguage(detected.value.lang).native : ''))
+const guessName = computed(() => (detected.value ? getLanguage(detected.value.guess).native : ''))
+const unsure = computed(() => !!detected.value && !detected.value.confident)
 const fraction = computed(() => (progress.value.total ? Math.min(1, progress.value.done / progress.value.total) : 0))
 const progressLine = computed(() => {
   const p = progress.value
@@ -438,7 +487,7 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
           <p v-if="estimateText" data-test="estimate">{{ estimateText }}</p>
           <p v-if="isLong" class="hint" data-test="device-note">{{ choice.device === 'wasm' ? t('confirmWasm') : t('confirmGpu') }}</p>
           <p class="hint">{{ t('confirmKeepOpen') }}</p>
-          <button class="primary" data-test="confirm-go" @click="go">{{ allConfirmedNow ? t('start') : t('download') }}</button>
+          <button class="primary" data-test="confirm-go" @click="confirmGo">{{ allConfirmedNow ? t('start') : t('download') }}</button>
           <button class="ghost" @click="phase = 'idle'">{{ t('cancel') }}</button>
         </div>
 
@@ -458,7 +507,17 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
               <button class="ghost cancel" data-test="cancel" @click="cancel">{{ t('cancel') }}</button>
             </div>
             <p v-if="device" class="hint extra">{{ t('device', { d: t(device) }) }} · {{ t('keepOpen') }}</p>
-            <p v-if="detected" class="hint" data-test="detected">{{ t(detected.confident ? 'detected' : 'detectedUnsure', { l: spokenName }) }}</p>
+            <p v-if="detected && detected.confident" class="hint" data-test="detected">{{ t('detected', { l: spokenName }) }}</p>
+            <div v-if="unsure" class="unsure" role="alert" data-test="detect-unsure">
+              <p>
+<strong>{{ t('detectUnsure', { g: guessName }) }}</strong>
+                <template v-if="detected!.usedFallback"> {{ t('detectUsing', { l: spokenName }) }}</template>
+</p>
+              <p class="hint">{{ t('detectSetByHand') }}</p>
+              <div class="actions">
+                <button v-for="l in LANGUAGES" :key="l.code" class="ghost" :data-test="'set-lang-' + l.code" @click="restartWithLanguage(l.code)">{{ l.native }}</button>
+              </div>
+            </div>
             <div v-if="shownFiles.length" data-test="downloads">
               <div v-for="[name, f] in shownFiles" :key="name" class="file">
                 <span>{{ t('file', { f: String(name).split('/').pop() ?? '', a: mb(f.loaded), b: mb(f.total) }) }}</span>
@@ -469,7 +528,8 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
             <template v-else-if="stage !== 'loading'">
               <progress v-if="progress.total" :value="fraction" max="1" data-test="bar" />
               <progress v-else />
-              <p v-if="progress.total" class="progress-text" data-test="progress-text">{{ progressLine }} · {{ etaLine }}<template v-if="speedLine"> · {{ speedLine }}</template></p>
+              <p v-if="progress.translating" class="progress-text" data-test="translating-text">{{ t('translatingLines', { a: progress.translating.done, b: progress.translating.total }) }}</p>
+              <p v-else-if="progress.total" class="progress-text" data-test="progress-text">{{ progressLine }} · {{ etaLine }}<template v-if="speedLine"> · {{ speedLine }}</template></p>
             </template>
           </section>
 
