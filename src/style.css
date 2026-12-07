@@ -43,3 +43,8 @@ video::cue { font-family: 'Vazirmatn', system-ui, sans-serif; }
 .row textarea { grid-column: 1 / -1; resize: vertical; }
 footer { text-align: center; padding: 24px 0 8px; } footer a { color: var(--accent); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.file-promise { background: transparent; border: 1px dashed var(--border); }
+.resume { border: 1px solid var(--accent); border-radius: 12px; padding: 12px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.resume p { flex-basis: 100%; margin: 0; }
+.row.pending { opacity: .6; } .row.pending textarea, .row.pending input { cursor: default; }
+.progress-text { margin: 4px 0; font-variant-numeric: tabular-nums; }
