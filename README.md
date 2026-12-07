@@ -4,7 +4,7 @@ Subtitles for any video, in the language you want. **English, Italian and Persia
 
 Live: https://shgabnaz1377.github.io/nationsub/
 
-Version **1.3.0**. Everything below is also in `docs/CHANGELOG.md`.
+Version **1.3.1**. Everything below is also in `docs/CHANGELOG.md`.
 
 ## How to use
 
@@ -123,7 +123,7 @@ npm run mirror:restore -- <downloaded releases> <output folder>   # see "If Hugg
 npm run vlc-pack   # rewrite docs/vlc-check/ (test video + subtitle files for the VLC check)
 ```
 
-CI runs lint, typecheck, Vitest, build and the Playwright tests (worker mocked, including a generated 2-hour file and the phone layouts) on every PR; `main` is deployed to GitHub Pages by `.github/workflows/deploy.yml` (Vite base `/nationsub/`). Two manual workflows exist in the Actions tab: *Mirror models to GitHub Releases* (fills the archive) and *Real-model check (manual)* (runs the real app with real models on generated English, Italian and Persian speech; the WASM path only, since the runner has no GPU).
+CI runs lint, typecheck, Vitest, build and the Playwright tests (worker mocked, including a generated 2-hour file and the phone layouts) on every PR; `main` is deployed to GitHub Pages by `.github/workflows/deploy.yml` (Vite base `/nationsub/`). Two manual workflows exist in the Actions tab: *Mirror models to GitHub Releases* (fills the archive) and *Real-model check (manual)* (runs the real app with real models on generated English, Italian and Persian speech and checks that every output is really in the right language; the WASM path only, since the runner has no GPU). `scripts/nllb-lab.mjs` is the experiment that found the NLLB batching problem.
 
 ## Next
 

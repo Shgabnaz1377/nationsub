@@ -8,6 +8,8 @@ export interface StartRequest {
   quality: Quality
   /** language code, or 'auto' (detected on the first window with sound) */
   spoken: string
+  /** the user's last choice: used when auto-detection is not sure */
+  fallbackSpoken?: string
 }
 
 export interface WindowRequest {
@@ -52,7 +54,8 @@ export type WorkerEvent =
   | { type: 'stage'; stage: Stage }
   | { type: 'file'; file: string; loaded: number; total: number; done: boolean }
   | { type: 'ready' }
-  | { type: 'detected'; lang: string; confident: boolean }
+  /** lang = the language that will be used; guess = what the model thought; usedFallback = the user's last choice replaced an unsure guess */
+  | { type: 'detected'; lang: string; confident: boolean; guess: string; usedFallback: boolean }
   | ({ type: 'windowResult' } & WindowResult)
   | { type: 'translated'; id: number; texts: string[] }
   | { type: 'translatorFallback'; reason: string }

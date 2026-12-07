@@ -192,6 +192,25 @@ test.describe('phone details at 360x740', () => {
     expect(await T(page, 'row-text').first().getAttribute('dir')).toBe('ltr')
   })
 
+  test('phone: the "not sure which language" alert is on screen with big buttons', async ({ page }) => {
+    await page.addInitScript(() => { window.__mockUnsure = true })
+    await page.goto('./')
+    await pick(page, longFilm)
+    await T(page, 'spoken').selectOption('auto')
+    await T(page, 'make').click()
+    await T(page, 'confirm-go').click()
+    const alert = T(page, 'detect-unsure')
+    await expect(alert).toBeVisible()
+    const vw = page.viewportSize()!.width
+    const vh = page.viewportSize()!.height
+    const box = (await alert.boundingBox())!
+    expect(box.y).toBeGreaterThanOrEqual(0)
+    expect(box.y + box.height).toBeLessThanOrEqual(vh)
+    expect(box.x + box.width).toBeLessThanOrEqual(vw)
+    for (const code of ['en', 'it', 'fa']) expect((await T(page, `set-lang-${code}`).boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    await expectNoOverflow(page, 'unsure alert')
+  })
+
   test('fullscreen video keeps its subtitles', async ({ page }) => {
     await page.goto('./')
     await pick(page, shortFilm)

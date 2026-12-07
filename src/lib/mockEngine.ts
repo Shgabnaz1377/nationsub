@@ -8,6 +8,8 @@ declare global {
     __mockLog?: number[]
     /** mock-only: how many translate() calls were made */
     __mockTranslateCalls?: number
+    /** mock-only: make language auto-detection "not sure" */
+    __mockUnsure?: boolean
   }
 }
 
@@ -27,13 +29,14 @@ export function createMockEngine(): Engine {
     async start(req, onEvent) {
       window.__mockLog = []
       window.__mockTranslateCalls = 0
-      cfg = { spoken: req.spoken === 'auto' ? 'en' : req.spoken }
+      const unsure = req.spoken === 'auto' && !!window.__mockUnsure
+      cfg = { spoken: req.spoken === 'auto' ? (unsure ? (req.fallbackSpoken ?? 'en') : 'en') : req.spoken }
       const emit = (emitEvent = (e: WorkerEvent) => onEvent(e))
       emit({ type: 'device', device: 'wasm' })
       emit({ type: 'stage', stage: 'loading' })
       await later(100, () => emit({ type: 'file', file: 'mock.onnx', loaded: 50, total: 100, done: false }))
       await later(900, () => emit({ type: 'file', file: 'mock.onnx', loaded: 100, total: 100, done: true }))
-      if (req.spoken === 'auto') emit({ type: 'detected', lang: cfg.spoken, confident: true })
+      if (req.spoken === 'auto') emit({ type: 'detected', lang: cfg.spoken, confident: !unsure, guess: 'en', usedFallback: unsure && !!req.fallbackSpoken })
       emit({ type: 'ready' })
     },
     async process(req) {

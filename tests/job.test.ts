@@ -313,3 +313,14 @@ describe('Cancel saves exactly where the run stopped', () => {
     expect(rec!.nextWindow).toBe(10)
   })
 })
+
+describe('language fallback is passed to the speech worker', () => {
+  it('sends the user\'s last choice with the start request', async () => {
+    const f = fakeEngine()
+    const seen: unknown[] = []
+    const start = f.engine.start
+    f.engine.start = async (req, onEvent) => { seen.push(req); return start(req, onEvent) }
+    await make(f, tracks(), { spoken: 'auto', fallbackSpoken: 'fa' }, 26).run()
+    expect(seen[0]).toMatchObject({ type: 'start', spoken: 'auto', fallbackSpoken: 'fa' })
+  })
+})

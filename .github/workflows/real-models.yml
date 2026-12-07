@@ -4,6 +4,8 @@ name: Real-model check (manual)
 # Headless Chromium has no WebGPU, so this checks the WASM path; the WebGPU path needs a real GPU (check by hand).
 on:
   workflow_dispatch:
+  push:
+    branches: ['lab/real-**']
 
 permissions:
   contents: read

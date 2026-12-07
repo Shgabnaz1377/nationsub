@@ -36,6 +36,7 @@ export interface JobOptions {
   spoken: string
   quality: Quality
   translator?: Translator
+  fallbackSpoken?: string
   engine: Engine
   tracks: Tracks
   /** only this part of the film (cue times stay relative to the whole film) */
@@ -241,7 +242,7 @@ export class SubtitleJob {
 
     try {
       engine.startTranslator({ type: 'tstart', translator: this.o.translator ?? 'standard', target: this.o.target }, this.o.onEvent)
-      await engine.start({ type: 'start', quality: this.o.quality, spoken: this.spoken }, this.o.onEvent)
+      await engine.start({ type: 'start', quality: this.o.quality, spoken: this.spoken, fallbackSpoken: this.o.fallbackSpoken }, this.o.onEvent)
       // cues saved without a translation (a stopped run) are translated first
       if (this.translating) {
         const missing = this.o.tracks.original.filter((c) => c.translation === undefined)

@@ -28,25 +28,20 @@ function progressCb(p: { status: string; file?: string; loaded?: number; total?:
 async function loadNllb(choice: TranslatorChoice): Promise<Translate> {
   const nllb: any = await pipeline('translation', choice.id, { device: choice.device, dtype: choice.dtype as any, revision: revisionOf(choice.id), progress_callback: progressCb })
   return async (spoken, target, texts) => {
-    const out: string[] = new Array(texts.length).fill('')
-    // Pieces of similar length go together (a short piece must not share a long length budget with a
-    // long one), 8 per call: much faster than one call each. Results are put back by index.
-    const order = texts.map((_, i) => i).sort((a, b) => texts[a]!.length - texts[b]!.length)
-    for (let i = 0; i < order.length; i += 8) {
-      const idx = order.slice(i, i + 8)
-      const batch = idx.map((j) => texts[j]!)
-      const maxWords = Math.max(...batch.map((t) => t.split(/\s+/).length))
-      const r = await nllb(batch, {
+    const out: string[] = []
+    // ONE piece per call. Batched calls (several pieces padded together) make NLLB keep talking after the
+    // real translation, in other languages ("Ciao. Pozdro. Witaj. Wir werden..."): measured on the real model
+    // in int8 AND full precision (scripts/nllb-lab.mjs). One piece at a time is clean.
+    for (const text of texts) {
+      const r = await nllb([text], {
         src_lang: toNllb(spoken),
         tgt_lang: toNllb(getLanguage(target).code),
         // the answer may not be much longer than the question (stops runaway "one, two, three, ...")
-        max_new_tokens: Math.min(200, Math.ceil(maxWords * 3.5) + 10),
+        max_new_tokens: Math.min(200, Math.ceil(text.split(/\s+/).length * 3.5) + 10),
         no_repeat_ngram_size: 4,
       })
-      const arr = Array.isArray(r) ? r : [r]
-      idx.forEach((j, k) => {
-        out[j] = String(arr[k]?.translation_text ?? '')
-      })
+      const first = Array.isArray(r) ? r[0] : r
+      out.push(String(first?.translation_text ?? ''))
     }
     return out
   }

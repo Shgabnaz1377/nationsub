@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.1
+- **Translation fix (found by the real-model check):** NLLB was translating several sentences per call, and in that batched mode it kept talking after the real translation in other languages ("Salve e benvenuto. Ciao. Pozdro. Witaj. Wir werden über…", Basque and Esperanto fragments, repeated sentences). Measured on the real model in int8 and full precision: one sentence per call is clean. The app now translates one piece per call.
+- **Language check in the real-model check:** every translation and transcript is checked for letters and function words of other languages, a Latin-script mix in Persian, and repeated phrases. The test is itself tested on the real junk outputs (rejects them) and the real clean outputs (accepts them).
+- **Not sure which language?** If auto-detection is not sure, the app uses the language you last chose or confirmed instead of a shaky guess, and shows a prominent alert (also on phones) with one-tap buttons to start again in the right language.
+- `scripts/nllb-lab.mjs`: the experiment that found the batching problem (runs real NLLB with several settings; branches `lab/**` run it in Actions).
+
 ## 1.3.0
 - **Finish:** every item of the "Done when" list in `docs/BRIEF.md` is closed or marked with what is still for a person (VLC, real GPU).
 - Model mirror: every model is pinned to an exact Hugging Face commit; a manual workflow copies all model files into GitHub Releases (sha256 checked, licence NOTICE in each release); `npm run mirror:restore` puts them back online on any static host (README: *If Hugging Face ever goes away*).

@@ -1,6 +1,9 @@
 /** Strings added for full-length movies (v1.1). They override same-named keys in i18n.ts. */
 export const longStrings: Record<'en' | 'it' | 'fa', Record<string, string>> = {
   en: {
+    detectUnsure: 'Not sure which language is spoken (best guess: {g}).',
+    detectUsing: 'Using {l}, your last choice.',
+    detectSetByHand: 'Wrong? Start again with the right language:',
     recommended: 'recommended for Persian',
     privacyShort: 'Runs in your browser. Nothing is uploaded.',
     moreInfo: 'More',
@@ -48,6 +51,9 @@ export const longStrings: Record<'en' | 'it' | 'fa', Record<string, string>> = {
     keepOpen: 'Keep this tab open while it runs.',
   },
   it: {
+    detectUnsure: 'Non sono sicuro della lingua parlata (ipotesi: {g}).',
+    detectUsing: 'Uso {l}, la tua ultima scelta.',
+    detectSetByHand: 'Sbagliato? Ricomincia con la lingua giusta:',
     recommended: 'consigliata per il persiano',
     privacyShort: 'Funziona nel browser. Nulla viene caricato.',
     moreInfo: 'Altro',
@@ -95,6 +101,9 @@ export const longStrings: Record<'en' | 'it' | 'fa', Record<string, string>> = {
     keepOpen: 'Tieni aperta questa scheda durante l’esecuzione.',
   },
   fa: {
+    detectUnsure: 'مطمئن نیستم چه زبانی صحبت می‌شود (حدس: {g}).',
+    detectUsing: 'از {l} استفاده می‌شود، همان که آخرین بار انتخاب کردید.',
+    detectSetByHand: 'اشتباه است؟ با زبان درست دوباره شروع کنید:',
     recommended: 'پیشنهادی برای فارسی',
     privacyShort: 'در مرورگر شما اجرا می‌شود. چیزی آپلود نمی‌شود.',
     moreInfo: 'بیشتر',
