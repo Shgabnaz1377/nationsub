@@ -47,6 +47,10 @@ const view = ref<'original' | 'translated'>('original')
 const video = ref<HTMLVideoElement | null>(null)
 const currentTime = ref(0)
 const showSettings = ref(false)
+// On phones the long notes collapse into one short line; on larger screens they are open.
+const phoneQuery = typeof matchMedia === 'function' ? matchMedia('(max-width: 640px), (max-height: 500px)') : null
+const notesOpen = ref(!phoneQuery?.matches)
+phoneQuery?.addEventListener?.('change', (e) => { notesOpen.value = !e.matches })
 let job: SubtitleJob | null = null
 
 // ONE list of cues; each carries its own translation, so the two languages can not drift apart
@@ -336,7 +340,7 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
         <select id="ui-lang" :value="uiLang" @change="setUiLang(($event.target as HTMLSelectElement).value)">
           <option v-for="(_, code) in UI_STRINGS" :key="code" :value="code">{{ getLanguage(code).native }}</option>
         </select>
-        <button class="ghost" data-test="settings" @click="showSettings = !showSettings">{{ t('settings') }}</button>
+        <button class="ghost settings-btn" data-test="settings" :aria-label="t('settings')" @click="showSettings = !showSettings"><span aria-hidden="true">⚙</span><span class="lbl"> {{ t('settings') }}</span></button>
       </div>
     </header>
 
@@ -344,10 +348,13 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
       <button data-test="clear-models" @click="clearModels">{{ t('clearModels') }}</button>
     </section>
 
-    <main>
+    <main :class="{ busy: phase === 'running' || phase === 'paused' || inResult }">
       <h1>{{ t('tagline') }}</h1>
-      <p class="promise" data-test="promise">🔒 {{ t('promise') }}</p>
-      <p class="promise file-promise" data-test="promise-file">💻 {{ t('promiseFile') }}</p>
+      <details class="notes" :open="notesOpen" @toggle="notesOpen = ($event.target as HTMLDetailsElement).open">
+        <summary class="promise" data-test="privacy-short">🔒 {{ t('privacyShort') }} <span class="more">{{ t('moreInfo') }}</span></summary>
+        <p class="promise" data-test="promise">🔒 {{ t('promise') }}</p>
+        <p class="promise file-promise" data-test="promise-file">💻 {{ t('promiseFile') }}</p>
+      </details>
 
       <p v-if="error" class="error" role="alert" data-test="error">{{ error }}</p>
       <p v-if="notice" class="notice" role="status" data-test="notice">{{ notice }}</p>
@@ -381,8 +388,11 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
         </div>
         <small v-if="quality === 'fast' && (target === 'fa' || spoken === 'fa' || spoken === 'auto')" class="hint">{{ t('betterHint') }}</small>
         <small v-if="quality === 'better' && choice.id.includes('large')" class="hint" data-test="large-hint">{{ t('betterLarge') }}</small>
-        <small class="hint">{{ t('laptop') }}</small>
-        <small class="hint" data-test="webgpu-tip">{{ t('webgpuTip') }}</small>
+        <details class="tips" :open="notesOpen" @toggle="notesOpen = ($event.target as HTMLDetailsElement).open">
+          <summary class="hint">ℹ️ {{ t('tipsShort') }}</summary>
+          <small class="hint">{{ t('laptop') }}</small>
+          <small class="hint" data-test="webgpu-tip">{{ t('webgpuTip') }}</small>
+        </details>
 
         <label v-if="canBest" class="check" data-test="best-translation">
           <input v-model="useBest" type="checkbox" data-test="best-translation-box" />
@@ -395,7 +405,7 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
             <input v-model="rangeFrom" type="text" inputmode="numeric" dir="ltr" placeholder="0:00" data-test="range-from" :aria-invalid="!rangeResult.ok" />
           </label>
           <label>{{ t('rangeTo') }}
-            <input v-model="rangeTo" type="text" inputmode="numeric" dir="ltr" :placeholder="probe?.duration ? formatClock(probe.duration) : '1:30:00'" data-test="range-to" :aria-invalid="!rangeResult.ok" />
+            <input v-model="rangeTo" type="text" inputmode="numeric" dir="ltr" :placeholder="probe?.duration ? formatClock(probe.duration) : '0:00'" data-test="range-to" :aria-invalid="!rangeResult.ok" />
           </label>
           <small v-if="rangeError" class="error" data-test="range-error">{{ rangeError }}</small>
           <small v-else-if="range" class="hint" data-test="range-note">{{ t('rangeNote', { a: formatClock(range.from), b: formatClock(range.to) }) }}</small>
@@ -429,68 +439,76 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
         <button v-if="phase === 'idle'" class="primary" data-test="make" :disabled="!file || !rangeResult.ok" @click="begin(true)">{{ t('make') }}</button>
       </section>
 
-      <section v-if="phase === 'running'" class="card progress" data-test="progress">
-        <ol class="stages">
-          <li v-for="s in stages" v-show="s !== 'translating' || needsTranslate" :key="s"
-              :class="{ on: s === stage, done: stages.indexOf(s) < stages.indexOf(stage) }" :data-stage="s">
-            {{ stageLabel(s) }}
-          </li>
-        </ol>
-        <p v-if="device" class="hint">{{ t('device', { d: t(device) }) }} · {{ t('keepOpen') }}</p>
-        <p v-if="detected" class="hint" data-test="detected">{{ t(detected.confident ? 'detected' : 'detectedUnsure', { l: spokenName }) }}</p>
-        <div v-if="shownFiles.length" data-test="downloads">
-          <div v-for="[name, f] in shownFiles" :key="name" class="file">
-            <span>{{ t('file', { f: String(name).split('/').pop() ?? '', a: mb(f.loaded), b: mb(f.total) }) }}</span>
-            <progress :value="f.loaded" :max="f.total || 1" />
-          </div>
-        </div>
-        <progress v-if="stage === 'loading' && !shownFiles.length" />
-        <template v-else-if="stage !== 'loading'">
-          <progress v-if="progress.total" :value="fraction" max="1" data-test="bar" />
-          <progress v-else />
-          <p v-if="progress.total" class="progress-text" data-test="progress-text">{{ progressLine }} · {{ etaLine }}<template v-if="speedLine"> · {{ speedLine }}</template></p>
-        </template>
-        <div class="bar">
-          <button class="ghost" data-test="cancel" @click="cancel">{{ t('cancel') }}</button>
-        </div>
-      </section>
+      <div v-if="phase === 'running' || phase === 'paused' || inResult" class="layout" :class="{ split: inResult }">
+        <div class="stack">
+          <section v-if="phase === 'running'" class="card progress" data-test="progress">
+            <div class="progress-head">
+              <ol class="stages">
+                <li v-for="s in stages" v-show="s !== 'translating' || needsTranslate" :key="s"
+                    :class="{ on: s === stage, done: stages.indexOf(s) < stages.indexOf(stage) }" :data-stage="s">
+                  {{ stageLabel(s) }}
+                </li>
+              </ol>
+              <button class="ghost cancel" data-test="cancel" @click="cancel">{{ t('cancel') }}</button>
+            </div>
+            <p v-if="device" class="hint extra">{{ t('device', { d: t(device) }) }} · {{ t('keepOpen') }}</p>
+            <p v-if="detected" class="hint" data-test="detected">{{ t(detected.confident ? 'detected' : 'detectedUnsure', { l: spokenName }) }}</p>
+            <div v-if="shownFiles.length" data-test="downloads">
+              <div v-for="[name, f] in shownFiles" :key="name" class="file">
+                <span>{{ t('file', { f: String(name).split('/').pop() ?? '', a: mb(f.loaded), b: mb(f.total) }) }}</span>
+                <progress :value="f.loaded" :max="f.total || 1" />
+              </div>
+            </div>
+            <progress v-if="stage === 'loading' && !shownFiles.length" />
+            <template v-else-if="stage !== 'loading'">
+              <progress v-if="progress.total" :value="fraction" max="1" data-test="bar" />
+              <progress v-else />
+              <p v-if="progress.total" class="progress-text" data-test="progress-text">{{ progressLine }} · {{ etaLine }}<template v-if="speedLine"> · {{ speedLine }}</template></p>
+            </template>
+          </section>
 
-      <section v-if="phase === 'paused'" class="card paused" data-test="paused">
-        <p>{{ t('paused') }}</p>
-        <p v-if="progress.total" class="progress-text">{{ progressLine }}</p>
-        <div class="bar">
-          <button class="primary" data-test="continue" @click="continueRun">{{ t('continueFrom', { t: formatClock(Math.min(progress.total ?? Infinity, (job?.nextWindow ?? 0) * HOP_S)) }) }}</button>
-          <button class="ghost" data-test="start-over-paused" @click="startOverFromPaused">{{ t('startOver') }}</button>
-        </div>
-      </section>
+          <section v-if="phase === 'paused'" class="card paused" data-test="paused">
+            <p>{{ t('paused') }}</p>
+            <p v-if="progress.total" class="progress-text">{{ progressLine }}</p>
+            <div class="actions">
+              <button class="primary" data-test="continue" @click="continueRun">{{ t('continueFrom', { t: formatClock(Math.min(progress.total ?? Infinity, (job?.nextWindow ?? 0) * HOP_S)) }) }}</button>
+              <button class="ghost" data-test="start-over-paused" @click="startOverFromPaused">{{ t('startOver') }}</button>
+            </div>
+          </section>
 
-      <section v-if="inResult" class="result">
-        <div class="player">
-          <video ref="video" :src="videoUrl" controls playsinline data-test="video" @timeupdate="onTime">
-            <track :key="vttUrl" kind="subtitles" :src="vttUrl" :srclang="viewLang" :label="getLanguage(viewLang).native" default />
-          </video>
-          <div class="bar">
+          <div v-if="inResult" class="player">
+            <video ref="video" :src="videoUrl" controls playsinline data-test="video" @timeupdate="onTime">
+              <track :key="vttUrl" kind="subtitles" :src="vttUrl" :srclang="viewLang" :label="getLanguage(viewLang).native" default />
+            </video>
             <div v-if="hasBoth" class="switch" role="group" :aria-label="t('showing')">
               <button :class="{ active: view === 'translated' }" data-test="view-translated" @click="view = 'translated'">{{ t('translated') }} · {{ getLanguage(target).native }}</button>
               <button :class="{ active: view === 'original' }" data-test="view-original" @click="view = 'original'">{{ t('original') }} · {{ getLanguage(spokenResult).native }}</button>
             </div>
+          </div>
+        </div>
+
+        <div v-if="inResult" class="side">
+          <div class="actions">
             <button class="primary" data-test="dl-srt" @click="save('srt')">{{ t('downloadSrt') }}</button>
             <button class="primary" data-test="dl-vtt" @click="save('vtt')">{{ t('downloadVtt') }}</button>
-            <button v-if="phase === 'done'" class="ghost" data-test="new-file" @click="phase = 'idle'">{{ t('newFile') }}</button>
+            <button v-if="phase === 'done'" class="ghost wide" data-test="new-file" @click="phase = 'idle'">{{ t('newFile') }}</button>
           </div>
           <p v-if="phase !== 'done'" class="hint">{{ t('partialNote') }}</p>
-        </div>
-        <div class="editor">
-          <p class="hint">{{ t('editHint') }}</p>
-          <div class="rows" data-test="rows">
-            <div v-for="c in cues" :key="(c.pending ? 'p' : 'c') + c.id" class="row" :class="{ active: isActive(c), pending: c.pending }" data-test="row" :title="c.pending ? t('stillFinishing') : ''" @click="seek(c)">
-              <input type="number" step="0.1" min="0" :value="c.start" :disabled="c.pending" :aria-label="t('start')" dir="ltr" @click.stop @change="editTime(c, 'start', $event)" />
-              <input type="number" step="0.1" min="0" :value="c.end" :disabled="c.pending" :aria-label="t('end')" dir="ltr" @click.stop @change="editTime(c, 'end', $event)" />
-              <textarea :value="rowText(c)" rows="2" :disabled="c.pending || translationPending(c)" :placeholder="translationPending(c) ? '…' : ''" :dir="viewRtl ? 'rtl' : 'ltr'" :class="{ rtl: viewRtl }" :aria-label="t('text')" data-test="row-text" @click.stop @input="setRowText(c, ($event.target as HTMLTextAreaElement).value)" />
+          <div class="editor">
+            <p class="hint">{{ t('editHint') }}</p>
+            <div class="rows" data-test="rows">
+              <div v-for="c in cues" :key="(c.pending ? 'p' : 'c') + c.id" class="row" :class="{ active: isActive(c), pending: c.pending }" data-test="row" :title="c.pending ? t('stillFinishing') : ''" @click="seek(c)">
+                <div class="times" dir="ltr">
+                  <input type="number" step="0.1" min="0" inputmode="decimal" :value="c.start" :disabled="c.pending" :aria-label="t('start')" @click.stop @change="editTime(c, 'start', $event)" />
+                  <span aria-hidden="true">→</span>
+                  <input type="number" step="0.1" min="0" inputmode="decimal" :value="c.end" :disabled="c.pending" :aria-label="t('end')" @click.stop @change="editTime(c, 'end', $event)" />
+                </div>
+                <textarea :value="rowText(c)" rows="2" :disabled="c.pending || translationPending(c)" :placeholder="translationPending(c) ? '…' : ''" :dir="viewRtl ? 'rtl' : 'ltr'" :class="{ rtl: viewRtl }" :aria-label="t('text')" data-test="row-text" @click.stop @input="setRowText(c, ($event.target as HTMLTextAreaElement).value)" />
+              </div>
             </div>
           </div>
         </div>
-      </section>
+      </div>
     </main>
 
     <footer>
