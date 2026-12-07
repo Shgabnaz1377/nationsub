@@ -19,6 +19,22 @@ const CLIPS = {
 }
 for (const [k, c] of Object.entries(CLIPS)) execFileSync('espeak-ng', ['-v', c.voice, '-s', String(c.speed), '-w', join(WORK, `${k}.wav`), c.text])
 
+// Films: tone (no speech) + Persian speech + tone, as real containers. This is how a range is exercised on a REAL file.
+const FILM_DIR = WORK
+const faClip = join(WORK, 'fa.wav')
+{
+  // 8 speech clips with 1 s gaps = the speech part
+  const parts = []
+  for (let i = 0; i < 8; i++) parts.push('-i', faClip)
+  execFileSync('ffmpeg', ['-loglevel', 'error', '-y', ...parts, '-filter_complex', `${[0, 1, 2, 3, 4, 5, 6, 7].map((i) => `[${i}:a]apad=pad_dur=1[a${i}]`).join(';')};${[0, 1, 2, 3, 4, 5, 6, 7].map((i) => `[a${i}]`).join('')}concat=n=8:v=0:a=1[s]`, '-map', '[s]', '-ar', '48000', '-ac', '2', join(WORK, 'speech.wav')])
+  const total = 280
+  const tone = (d) => ['-f', 'lavfi', '-i', `sine=frequency=330:sample_rate=48000:duration=${d}`]
+  // 100 s tone | speech (~2 min) | tone, mixed into one track
+  execFileSync('ffmpeg', ['-loglevel', 'error', '-y', ...tone(100), '-i', join(WORK, 'speech.wav'), ...tone(total), '-filter_complex', '[0:a]volume=0.05,aformat=channel_layouts=stereo[t1];[1:a]aformat=channel_layouts=stereo[sp];[2:a]volume=0.05,atrim=0:60,aformat=channel_layouts=stereo[t2];[t1][sp][t2]concat=n=3:v=0:a=1[o]', '-map', '[o]', '-ar', '48000', join(WORK, 'film-audio.wav')])
+  execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-i', join(WORK, 'film-audio.wav'), '-f', 'lavfi', '-i', 'color=c=black:s=64x48:r=1', '-shortest', '-c:a', 'aac', '-b:a', '96k', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', join(FILM_DIR, 'film.mp4')])
+  execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-i', join(WORK, 'film-audio.wav'), '-c:a', 'libopus', join(FILM_DIR, 'film.mkv')])
+}
+
 const words = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(Boolean)
 const overlap = (expected, got) => {
   const g = new Set(words(got))
@@ -42,6 +58,15 @@ const CASES = [
   { name: 'Persian -> English', clip: 'fa', spoken: 'fa', target: 'en', quality: 'better', translation: { keywords: ['hello', 'welcome', 'today', 'weather', 'sun', 'sky', 'blue', 'umbrella', 'tomorrow', 'please', 'day', 'sunny'], min: 2, lang: 'en' } },
 ]
 
+
+// ---- real containers with a time range (the From/To feature on a real file) ----
+const FILM_CASES = [
+  { name: 'FILM mp4 (AAC), Persian speech from 1:40, whole film', file: 'film.mp4', range: null, expect: 'cues' },
+  { name: 'FILM mp4 (AAC), range 1:50 to 3:30 (speech inside)', file: 'film.mp4', range: ['1:50', '3:30'], expect: 'cues', inside: [110, 215] },
+  { name: 'FILM mkv (Opus), range 1:50 to 3:30 (speech inside)', file: 'film.mkv', range: ['1:50', '3:30'], expect: 'cues', inside: [110, 215] },
+  { name: 'FILM mp4, range 2:40 to 4:00 (speech starts before it)', file: 'film.mp4', range: ['2:40', '4:00'], expect: 'cues', inside: [160, 245] },
+  { name: 'FILM mp4, range 0:10 to 1:20 (only tone: "no speech" is the right answer)', file: 'film.mp4', range: ['0:10', '1:20'], expect: 'nospeech' },
+]
 const server = spawn('npx', ['vite', 'preview', '--port', '4173', '--strictPort'], { stdio: 'ignore' })
 for (let i = 0; i < 60; i++) {
   try {
@@ -60,7 +85,7 @@ for (const c of CASES) {
   const page = await context.newPage()
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
-  if (c.lastSpoken) await page.addInitScript((v) => localStorage.setItem('nationsub:lastSpoken', v), c.lastSpoken)
+  await page.addInitScript((v) => (v ? localStorage.setItem('nationsub:lastSpoken', v) : localStorage.removeItem('nationsub:lastSpoken')), c.lastSpoken ?? null)
   const T = (id) => page.locator(`[data-test=${id}]`)
   const r = { name: c.name, ok: false, status: 'FAIL', notes: [] }
   try {
@@ -135,6 +160,54 @@ for (const c of CASES) {
   r.seconds = Math.round((Date.now() - t0) / 1000)
   results.push(r)
   console.log(`${r.status}  ${r.name}  (${r.seconds}s)\n   ${r.notes.join('\n   ')}\n   original:   ${r.original ?? ''}\n   translated: ${r.translated ?? ''}`)
+  await page.close()
+}
+for (const c of FILM_CASES) {
+  const t0 = Date.now()
+  const page = await context.newPage()
+  const errors = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await page.addInitScript(() => localStorage.removeItem('nationsub:lastSpoken'))
+  const T = (id) => page.locator(`[data-test=${id}]`)
+  const r = { name: c.name, ok: false, status: 'FAIL', notes: [] }
+  try {
+    await page.goto(BASE)
+    await T('file').setInputFiles(join(FILM_DIR, c.file))
+    await T('duration').waitFor()
+    await T('spoken').selectOption('fa')
+    await T('target').selectOption('fa')
+    await T('quality').selectOption('better')
+    if (c.range) {
+      await T('range-from').fill(c.range[0])
+      await T('range-to').fill(c.range[1])
+    }
+    await T('make').click()
+    if (await T('confirm-go').isVisible({ timeout: 4000 }).catch(() => false)) await T('confirm-go').click()
+    const outcome = await Promise.race([
+      T('new-file').waitFor({ timeout: 25 * 60_000 }).then(() => 'done'),
+      T('error').waitFor({ timeout: 25 * 60_000 }).then(() => 'error'),
+    ])
+    const err = outcome === 'error' ? (await T('error').innerText()).replace(/\s+/g, ' ') : ''
+    const texts = outcome === 'done' ? await T('row-text').evaluateAll((els) => els.map((e) => e.value)) : []
+    const starts = outcome === 'done' ? await T('row').locator('input').evaluateAll((els) => els.map((e) => Number(e.value)).filter((_, i) => i % 2 === 0)) : []
+    r.original = texts.join(' ')
+    if (c.expect === 'cues') {
+      const lang = checkTargetLanguage(r.original || ' ', 'fa')
+      const inside = !c.inside || starts.every((x) => x >= c.inside[0] - 1 && x <= c.inside[1])
+      r.notes.push(`outcome ${outcome}${err ? ' (' + err + ')' : ''}; ${texts.length} cues; first cue at ${starts[0] ?? '-'} s; all cues inside the range: ${inside}; Persian-language check: ${lang.ok ? 'OK' : 'FAIL ' + lang.reasons.join(', ')}`)
+      r.ok = outcome === 'done' && texts.length >= 3 && inside && lang.ok
+    } else {
+      r.notes.push(`outcome ${outcome}; message: ${err}`)
+      r.ok = outcome === 'error' && /No speech/i.test(err)
+    }
+    if (errors.length) { r.notes.push('page errors: ' + errors.join(' | ')); r.ok = false }
+    r.status = r.ok ? 'PASS' : 'FAIL'
+  } catch (e) {
+    r.notes.push('FAILED: ' + e.message.split('\n')[0])
+  }
+  r.seconds = Math.round((Date.now() - t0) / 1000)
+  results.push(r)
+  console.log(`${r.status}  ${r.name}  (${r.seconds}s)\n   ${r.notes.join('\n   ')}\n   original:   ${(r.original ?? '').slice(0, 300)}`)
   await page.close()
 }
 await browser.close()
