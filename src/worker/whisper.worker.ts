@@ -2,9 +2,11 @@
 import { env, pipeline, Tensor } from '@huggingface/transformers'
 import ortWasm from '../../node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.asyncify.wasm?url'
 import ortMjs from '../../node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.asyncify.mjs?url'
-import { MODEL_HOST, NLLB_MODEL, SAMPLE_RATE, WHISPER_MODELS } from '../lib/config'
+import { MODEL_HOST, NLLB_MODEL, SAMPLE_RATE, whisperChoice, type WhisperChoice } from '../lib/config'
+import { detectCaps } from '../lib/device'
 import { LANGUAGES, getLanguage, toNllb, toWhisper } from '../lib/languages'
-import type { RunRequest, WorkerEvent } from '../lib/protocol'
+import type { StartRequest, WindowRequest, WorkerEvent, WorkerRequest } from '../lib/protocol'
+import { keepChunks, shiftChunks } from '../lib/windows'
 import type { RawChunk } from '../lib/segments'
 
 env.remoteHost = MODEL_HOST
@@ -19,7 +21,7 @@ const post = (e: WorkerEvent) => self.postMessage(e)
 type AnyPipeline = (input: unknown, opts?: Record<string, unknown>) => Promise<any> // eslint-disable-line @typescript-eslint/no-explicit-any
 const cache = new Map<string, any>() // eslint-disable-line @typescript-eslint/no-explicit-any
 
-const device: 'webgpu' | 'wasm' = 'gpu' in navigator ? 'webgpu' : 'wasm'
+let device: 'webgpu' | 'wasm' = 'wasm'
 
 function progressCb(p: { status: string; file?: string; loaded?: number; total?: number }) {
   if (!p.file) return
@@ -44,13 +46,11 @@ async function getPipeline(task: string, id: string, opts: Record<string, unknow
   return p as AnyPipeline & { model: any; processor: any; tokenizer: any } // eslint-disable-line @typescript-eslint/no-explicit-any
 }
 
-async function loadWhisper(quality: RunRequest['quality']) {
-  // The webgpu device only supports full-precision encoders; fall back to WASM + int8 otherwise.
-  const dtype =
-    device === 'webgpu'
-      ? { encoder_model: 'fp32', decoder_model_merged: 'q4' }
-      : { encoder_model: 'q8', decoder_model_merged: 'q8' }
-  return getPipeline('automatic-speech-recognition', WHISPER_MODELS[quality].id, { device, dtype })
+async function loadWhisper(quality: StartRequest['quality']) {
+  const choice: WhisperChoice = whisperChoice(quality, await detectCaps())
+  device = choice.device
+  post({ type: 'device', device })
+  return getPipeline('automatic-speech-recognition', choice.id, { device, dtype: choice.dtype })
 }
 
 /**
@@ -82,59 +82,58 @@ async function detectLanguage(asr: Awaited<ReturnType<typeof loadWhisper>>, audi
   return { lang: best.code, confident: 1 / sum > 0.6 }
 }
 
-async function transcribe(asr: Awaited<ReturnType<typeof loadWhisper>>, audio: Float32Array, lang: string, task: 'transcribe' | 'translate') {
-  const total = Math.max(1, Math.ceil(audio.length / SAMPLE_RATE / 20))
-  let done = 0
+async function transcribe(asr: Awaited<ReturnType<typeof loadWhisper>>, audio: Float32Array, lang: string) {
   const out = await asr(audio, {
     language: toWhisper(lang),
-    task,
+    task: 'transcribe',
     return_timestamps: true,
+    // stop repetition loops: no 4-token phrase may occur twice in one window
+    no_repeat_ngram_size: 4,
+    num_beams: 1,
+    do_sample: false,
     chunk_length_s: 30,
     stride_length_s: 5,
-    chunk_callback: () => {
-      done++
-      post({ type: 'stageProgress', fraction: Math.min(0.99, done / total) })
-    },
   })
   return (out.chunks ?? [{ text: out.text, timestamp: [0, audio.length / SAMPLE_RATE] }]) as RawChunk[]
 }
 
-async function run(req: RunRequest) {
-  post({ type: 'device', device })
-  post({ type: 'stage', stage: 'loading' })
-  const asr = await loadWhisper(req.quality)
+let cfg: StartRequest | null = null
+let spoken = 'en'
+let asr: Awaited<ReturnType<typeof loadWhisper>> | null = null
 
-  let spoken = req.spoken
+async function start(req: StartRequest) {
+  cfg = req
+  spoken = req.spoken
+  post({ type: 'stage', stage: 'loading' })
+  asr = await loadWhisper(req.quality)
+  post({ type: 'ready' })
+}
+
+async function doWindow(w: WindowRequest) {
+  if (!cfg || !asr) throw new Error('worker not started')
   if (spoken === 'auto') {
-    const d = await detectLanguage(asr, req.audio)
+    // first window that really has sound decides the language
+    const d = await detectLanguage(asr, w.audio)
     spoken = d.lang
     post({ type: 'detected', lang: d.lang, confident: d.confident })
   }
-
   post({ type: 'stage', stage: 'listening' })
-  const original = await transcribe(asr, req.audio, spoken, 'transcribe')
+  const original = keepChunks(shiftChunks(await transcribe(asr, w.audio, spoken), w.audioFrom), w.keepFrom, w.keepTo)
 
   let translated: RawChunk[] | null = null
-  if (req.target !== spoken) {
+  if (cfg.target !== spoken) {
     post({ type: 'stage', stage: 'translating' })
-    if (req.target === 'en') {
-      // Whisper can translate to English itself: no second model needed.
-      translated = await transcribe(asr, req.audio, spoken, 'translate')
-    } else {
-      const nllb = await getPipeline('translation', NLLB_MODEL.id, { device: 'wasm', dtype: 'q8' })
-      translated = []
-      for (let i = 0; i < original.length; i++) {
-        const c = original[i]!
-        const r = await nllb(c.text, { src_lang: toNllb(spoken), tgt_lang: toNllb(getLanguage(req.target).code), max_length: 256 })
-        translated.push({ text: r[0].translation_text as string, timestamp: c.timestamp })
-        post({ type: 'stageProgress', fraction: (i + 1) / original.length })
-      }
+    const nllb = await getPipeline('translation', NLLB_MODEL.id, { device: 'wasm', dtype: 'q8' })
+    translated = []
+    for (const c of original) {
+      const r = await nllb(c.text, { src_lang: toNllb(spoken), tgt_lang: toNllb(getLanguage(cfg.target).code), max_length: 256, no_repeat_ngram_size: 4 })
+      translated.push({ text: r[0].translation_text as string, timestamp: c.timestamp })
     }
   }
-  post({ type: 'result', spoken, original, translated })
+  post({ type: 'windowResult', index: w.index, spoken, original, translated })
 }
 
-self.onmessage = (e: MessageEvent<RunRequest>) => {
-  if (e.data.type !== 'run') return
-  run(e.data).catch((err: unknown) => post({ type: 'error', message: err instanceof Error ? err.message : String(err) }))
+self.onmessage = (e: MessageEvent<WorkerRequest>) => {
+  const run = e.data.type === 'start' ? start(e.data) : doWindow(e.data)
+  run.catch((err: unknown) => post({ type: 'error', message: err instanceof Error ? err.message : String(err) }))
 }

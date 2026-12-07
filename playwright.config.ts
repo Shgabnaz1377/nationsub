@@ -3,6 +3,7 @@ import { defineConfig } from '@playwright/test'
 export default defineConfig({
   testDir: 'e2e',
   timeout: 60_000,
+  expect: { timeout: 10_000 },
   use: { testIdAttribute: 'data-test', baseURL: 'http://localhost:4173/nationsub/', launchOptions: { executablePath: process.env.PW_CHROMIUM || undefined } },
   webServer: {
     // The mock worker is compiled in only for this build: CI never downloads models.

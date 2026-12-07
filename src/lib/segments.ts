@@ -14,6 +14,8 @@ export interface Cue {
   end: number
   /** Lines joined by "\n" */
   text: string
+  /** still open: the next window may change it, so it is shown but not editable */
+  pending?: boolean
 }
 
 export interface SegmentOptions {

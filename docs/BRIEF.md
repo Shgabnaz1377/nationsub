@@ -30,15 +30,14 @@ API keys, no bills. This is the main promise of the app; say it on the first scr
 1. **Get the audio.** Decode the file with the Web Audio API (`decodeAudioData`, then resample to
    16 kHz mono with an `OfflineAudioContext`). Accept common video and audio files (mp4, webm, mov,
    mkv where the browser can decode it, mp3, m4a, wav). If decoding fails, say so plainly and
-   suggest converting to mp4. Start with a limit of 30 minutes and say so in the UI.
+   suggest converting to mp4. Version 1.1: stream the audio instead (see "Version 1.1: full-length movies"); the 30 minute limit now only applies to the whole-file fallback.
 2. **Speech to text.** Whisper through transformers.js with timestamps (`return_timestamps: true`,
    chunked long-form). Two quality settings the user can pick:
    - *Fast*: `onnx-community/whisper-base` (or the closest current ONNX build)
-   - *Better*: `onnx-community/whisper-small`; recommend this for Persian, where base is weak.
+   - *Better*: `onnx-community/whisper-large-v3-turbo` on WebGPU (fp16 shaders), `onnx-community/whisper-small` otherwise; recommend this for Persian, where base is weak. (v1.1: small proved too weak.)
    The spoken language is auto-detected; the user can also set it by hand.
 3. **Translate** each segment when the subtitle language differs from the spoken one:
-   - target English: Whisper's own `task: 'translate'` is fine and saves a second model;
-   - otherwise NLLB-200 (`Xenova/nllb-200-distilled-600M`, codes `eng_Latn`, `ita_Latn`, `pes_Arab`).
+   - v1.1: Whisper's `task: 'translate'` is NOT used (nonsense and repetition loops in a real test); always transcribe, then translate with NLLB-200 (`Xenova/nllb-200-distilled-600M`, codes `eng_Latn`, `ita_Latn`, `pes_Arab`).
    Check these model ids still exist on the Hub before using them; if a better maintained ONNX
    build exists, use it and write down why in the README.
 4. **Segments.** Merge or split Whisper chunks into readable subtitles: at most 2 lines,
@@ -101,3 +100,14 @@ List them in the README under "Next".
 - Never add a server, analytics, or any network call other than the model downloads.
 - When it is live, tell Shabnaz the URL. Adding NationSub to her /projects page is done separately
   in the `shabkiyan` repo (`app/data/projects.ts` + `projects.items.nationsub` in the 4 locale files).
+
+## Version 1.1: full-length movies
+
+Shabnaz's real use is Persian feature films of about 3 hours (2 to 5 GB mp4/mkv). Added in v1.1:
+
+- Streaming audio: never load the whole file. Mediabunny demuxes and decodes the audio track in pieces; each piece is resampled to 16 kHz mono and about 30 s windows (small overlap) go to the worker one at a time. Memory stays flat. Limit 4 hours. The old `decodeAudioData` path remains only as a fallback for formats Mediabunny cannot open (30 minute and 300 MB cap).
+- Progressive output: cues appear in the editor and on the video as each window finishes; progress bar with minutes done / total and time left from the measured speed; partial SRT/VTT download at any time.
+- Resume: finished cues and position saved in IndexedDB keyed by file name + size + duration + target language + quality; "Continue from 1:12:30".
+- Long-run safety: Screen Wake Lock, warning before closing the tab, honest WebGPU/WASM time estimate in the confirm dialog.
+- UI says in en/it/fa that the movie is opened on her computer and never uploaded.
+- Quality (from a real test): Whisper translate never used; large-v3-turbo as the WebGPU "Better" model; repetition guards (no-repeat n-gram, no carry-over between windows, repeated cues dropped).

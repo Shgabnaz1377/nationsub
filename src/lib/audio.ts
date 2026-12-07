@@ -1,14 +1,15 @@
-import { MAX_MINUTES, SAMPLE_RATE } from './config'
+import { FALLBACK_MAX_MINUTES, SAMPLE_RATE } from './config'
 
 export class AudioDecodeError extends Error {
   constructor(
-    public code: 'decode' | 'tooLong' | 'empty',
+    public code: 'decode' | 'tooLong' | 'tooLongSmall' | 'empty' | 'bigUnsupported',
     message: string,
   ) {
     super(message)
   }
 }
 
+/** FALLBACK ONLY (formats Mediabunny cannot open, small files). Loads the whole file: never use for movies. */
 /** Decode any browser-decodable audio/video file to 16 kHz mono Float32. */
 export async function decodeToMono16k(file: File): Promise<Float32Array> {
   const data = await file.arrayBuffer()
@@ -24,7 +25,7 @@ export async function decodeToMono16k(file: File): Promise<Float32Array> {
     void ctx.close()
   }
   if (decoded.duration <= 0) throw new AudioDecodeError('empty', 'empty')
-  if (decoded.duration > MAX_MINUTES * 60) throw new AudioDecodeError('tooLong', 'tooLong')
+  if (decoded.duration > FALLBACK_MAX_MINUTES * 60) throw new AudioDecodeError('tooLongSmall', 'tooLongSmall')
 
   const length = Math.ceil(decoded.duration * SAMPLE_RATE)
   const offline = new OfflineAudioContext(1, length, SAMPLE_RATE)

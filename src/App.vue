@@ -1,18 +1,24 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import '@fontsource/vazirmatn/400.css'
 import '@fontsource/vazirmatn/700.css'
 import Logo from './components/Logo.vue'
 import { t, uiLang, setUiLang, uiDir, UI_STRINGS } from './i18n'
 import { LANGUAGES, getLanguage, isRtl } from './lib/languages'
-import { decodeToMono16k, AudioDecodeError } from './lib/audio'
-import { NLLB_MODEL, WHISPER_MODELS, type Quality } from './lib/config'
-import { buildCues, resolveOverlaps, type Cue } from './lib/segments'
+import { AudioDecodeError } from './lib/audio'
+import { NLLB_MODEL, needsNllb, whisperChoice, type DeviceCaps, type Quality } from './lib/config'
+import { detectCaps } from './lib/device'
+import { resolveOverlaps, type Cue } from './lib/segments'
 import { downloadName, toSrt, toVtt } from './lib/subtitles'
 import { createEngine } from './lib/engine'
+import { formatClock, formatDuration, guessSeconds } from './lib/estimate'
+import { SubtitleJob, type Progress, type Tracks } from './lib/job'
+import { openAudioSource } from './lib/source'
+import { resumeKey, resumeStore, type ResumeRecord } from './lib/resumeStore'
+import { HOP_S } from './lib/windows'
 import type { WorkerEvent } from './lib/protocol'
 
-type Phase = 'idle' | 'confirm' | 'running' | 'done'
+type Phase = 'idle' | 'confirm' | 'running' | 'paused' | 'done'
 
 const engine = createEngine()
 const phase = ref<Phase>('idle')
@@ -24,135 +30,243 @@ const quality = ref<Quality>('fast')
 const error = ref('')
 const notice = ref('')
 const device = ref<'webgpu' | 'wasm' | ''>('')
+const caps = ref<DeviceCaps>({ webgpu: false, f16: false })
 const stage = ref<'preparing' | 'loading' | 'listening' | 'translating'>('preparing')
-const stageFraction = ref(0)
 const detected = ref<{ lang: string; confident: boolean } | null>(null)
 const files = reactive<Record<string, { loaded: number; total: number; done: boolean }>>({})
+const progress = ref<Progress>({ done: 0, total: null, eta: null })
+const probe = ref<{ duration: number | null } | null>(null)
+const saved = ref<ResumeRecord | null>(null)
+const tracks = reactive<Tracks>({ original: [], translated: null, tailOriginal: [], tailTranslated: [] })
 const spokenResult = ref('en')
-const tracks = reactive<{ original: Cue[]; translated: Cue[] | null }>({ original: [], translated: null })
 const view = ref<'original' | 'translated'>('original')
 const video = ref<HTMLVideoElement | null>(null)
 const currentTime = ref(0)
 const showSettings = ref(false)
-let audio: Float32Array | null = null
+let job: SubtitleJob | null = null
 
-const cues = computed(() => (view.value === 'translated' && tracks.translated ? tracks.translated : tracks.original))
-const viewLang = computed(() => (view.value === 'translated' && tracks.translated ? target.value : spokenResult.value))
+const showingTranslated = computed(() => view.value === 'translated' && !!tracks.translated)
+const committed = computed(() => (showingTranslated.value ? tracks.translated! : tracks.original))
+const tail = computed(() => (showingTranslated.value ? tracks.tailTranslated : tracks.tailOriginal))
+const cues = computed(() => [...committed.value, ...tail.value])
+const viewLang = computed(() => (showingTranslated.value ? target.value : spokenResult.value))
 const viewRtl = computed(() => isRtl(viewLang.value))
 const hasBoth = computed(() => !!tracks.translated)
+const hasCues = computed(() => cues.value.length > 0)
+const inResult = computed(() => (phase.value === 'running' && hasCues.value) || phase.value === 'paused' || phase.value === 'done')
 
+// ---- subtitle track for the player (debounced: a new window can arrive every few seconds)
 const vttUrl = ref('')
-watch([cues, viewRtl], () => {
+let vttTimer: ReturnType<typeof setTimeout> | undefined
+function rebuildVtt() {
   if (vttUrl.value) URL.revokeObjectURL(vttUrl.value)
   vttUrl.value = URL.createObjectURL(new Blob([toVtt(cues.value, viewRtl.value)], { type: 'text/vtt' }))
-}, { immediate: true, deep: true })
+}
+watch([cues, viewRtl], () => {
+  clearTimeout(vttTimer)
+  vttTimer = setTimeout(rebuildVtt, 250)
+}, { deep: true })
+rebuildVtt()
 onBeforeUnmount(() => { if (vttUrl.value) URL.revokeObjectURL(vttUrl.value) })
-
 watch(vttUrl, () => {
-  // make sure the freshly created track is showing
   setTimeout(() => {
     const tt = video.value?.textTracks
     if (tt && tt[0]) tt[0].mode = 'showing'
   }, 50)
 })
 
-const stages = ['preparing', 'loading', 'listening', 'translating'] as const
-const stageLabel = (s: string) => t('stage' + s[0]!.toUpperCase() + s.slice(1))
-const needsTranslate = computed(() => spoken.value === 'auto' || spoken.value !== target.value)
+// ---- saving edits
+let saveTimer: ReturnType<typeof setTimeout> | undefined
+watch(() => [tracks.original, tracks.translated], () => {
+  clearTimeout(saveTimer)
+  saveTimer = setTimeout(() => { void job?.persist() }, 1500)
+}, { deep: true })
 
+// ---- models / estimate for the confirm dialog
+const choice = computed(() => whisperChoice(quality.value, caps.value))
+const wantsNllb = computed(() => needsNllb(spoken.value, target.value))
 const modelList = computed(() => {
-  const list = [{ name: WHISPER_MODELS[quality.value].id, mb: WHISPER_MODELS[quality.value].approxMB['gpu' in navigator ? 'webgpu' : 'wasm'] }]
-  const needNllb = target.value !== 'en' && (spoken.value === 'auto' || spoken.value !== target.value)
-  if (needNllb) list.push({ name: NLLB_MODEL.id + ' (only if translating)', mb: NLLB_MODEL.approxMB })
+  const list = [{ name: choice.value.id, mb: choice.value.approxMB }]
+  if (wantsNllb.value) list.push({ name: NLLB_MODEL.id, mb: NLLB_MODEL.approxMB })
   return list
 })
 const totalMb = computed(() => modelList.value.reduce((s, m) => s + m.mb, 0))
 const confirmedKey = (id: string) => `nationsub:downloaded:${id}`
 function allConfirmed() {
-  try { return modelList.value.every((m) => localStorage.getItem(confirmedKey(m.name.split(' ')[0]!)) === '1') } catch { return false }
+  try { return modelList.value.every((m) => localStorage.getItem(confirmedKey(m.name)) === '1') } catch { return false }
 }
 function markConfirmed() {
-  try { modelList.value.forEach((m) => localStorage.setItem(confirmedKey(m.name.split(' ')[0]!), '1')) } catch { /* ignore */ }
+  try { modelList.value.forEach((m) => localStorage.setItem(confirmedKey(m.name), '1')) } catch { /* ignore */ }
 }
+const allConfirmedNow = ref(false) // true: models already downloaded, so the dialog only shows the estimate
+const isLong = computed(() => (probe.value?.duration ?? 0) > 20 * 60)
+const lenText = (sec: number) => {
+  const d = formatDuration(sec)
+  return d.h > 0 ? t('hm', d) : t('minutesOnly', { m: d.m })
+}
+const estimateText = computed(() => {
+  const d = probe.value?.duration
+  if (!d) return ''
+  const secs = guessSeconds(d, choice.value.device, quality.value, wantsNllb.value)
+  return t('confirmEstimate', { len: lenText(d), t: lenText(secs) })
+})
 
-function setFile(f: File | undefined | null) {
+// ---- file handling
+async function setFile(f: File | undefined | null) {
   if (!f) return
   if (videoUrl.value) URL.revokeObjectURL(videoUrl.value)
   file.value = f
   videoUrl.value = URL.createObjectURL(f)
   error.value = ''; notice.value = ''
+  resetResult()
   phase.value = 'idle'
-  tracks.original = []; tracks.translated = null
+  probe.value = null
+  try {
+    const src = await openAudioSource(f) // reads only the file's header
+    probe.value = { duration: src.duration }
+    src.dispose()
+  } catch (e) { fail(e) }
 }
-function onPick(e: Event) { setFile((e.target as HTMLInputElement).files?.[0]) }
-function onDrop(e: DragEvent) { e.preventDefault(); setFile(e.dataTransfer?.files?.[0]) }
+function resetResult() {
+  job = null
+  tracks.original = []; tracks.translated = null; tracks.tailOriginal = []; tracks.tailTranslated = []
+  progress.value = { done: 0, total: null, eta: null }
+}
+function onPick(e: Event) { void setFile((e.target as HTMLInputElement).files?.[0]) }
+function onDrop(e: DragEvent) { e.preventDefault(); void setFile(e.dataTransfer?.files?.[0]) }
 
-function start() {
-  if (!file.value) return
-  if (!allConfirmed()) { phase.value = 'confirm'; return }
-  go()
+function fail(e: unknown) {
+  if (e instanceof AudioDecodeError) {
+    error.value = t(({ tooLong: 'errTooLong', tooLongSmall: 'errTooLongSmall', empty: 'errEmpty', bigUnsupported: 'errBig', decode: 'errDecode' } as const)[e.code])
+  } else error.value = t('errRun', { m: e instanceof Error ? e.message : String(e) })
 }
+
+// ---- resume lookup
+watch([file, probe, target, quality, phase], async () => {
+  saved.value = null
+  const d = probe.value?.duration
+  if (!file.value || !d || (phase.value !== 'idle' && phase.value !== 'confirm')) return
+  const rec = await resumeStore.get(resumeKey({ name: file.value.name, size: file.value.size, duration: d, target: target.value, quality: quality.value }))
+  if (rec && (rec.original.length || rec.nextWindow > 0)) saved.value = rec
+})
+const savedTime = computed(() => (saved.value ? formatClock(Math.min(saved.value.duration, saved.value.nextWindow * HOP_S)) : ''))
+
+// ---- run control
+let pendingResume: ResumeRecord | null = null
+function begin(fresh: boolean) {
+  if (!file.value) return
+  error.value = ''; notice.value = ''
+  if (fresh) {
+    if (saved.value) void resumeStore.delete(saved.value.key)
+    pendingResume = null
+    resetResult()
+  } else {
+    pendingResume = saved.value
+  }
+  allConfirmedNow.value = allConfirmed()
+  if (!allConfirmedNow.value || isLong.value) { phase.value = 'confirm'; return }
+  void go()
+}
+function openSaved() {
+  if (!file.value || !saved.value) return
+  pendingResume = saved.value
+  void go()
+}
+
+let wakeLock: { release(): Promise<void> } | null = null
+async function acquireWakeLock() {
+  try {
+    const nav = navigator as unknown as { wakeLock?: { request(t: 'screen'): Promise<{ release(): Promise<void> }> } }
+    wakeLock = (await nav.wakeLock?.request('screen')) ?? null
+  } catch { /* not supported or refused: fine */ }
+}
+function releaseWakeLock() { void wakeLock?.release().catch(() => undefined); wakeLock = null }
+function onVisible() { if (phase.value === 'running' && document.visibilityState === 'visible' && !wakeLock) void acquireWakeLock() }
+function beforeUnload(e: BeforeUnloadEvent) {
+  if (phase.value !== 'running') return
+  e.preventDefault()
+  e.returnValue = ''
+}
+onMounted(async () => {
+  caps.value = await detectCaps()
+  document.addEventListener('visibilitychange', onVisible)
+  window.addEventListener('beforeunload', beforeUnload)
+})
+onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', onVisible)
+  window.removeEventListener('beforeunload', beforeUnload)
+})
 
 async function go() {
   if (!file.value) return
-  error.value = ''; notice.value = ''; detected.value = null
+  detected.value = null
   Object.keys(files).forEach((k) => delete files[k])
-  stage.value = 'preparing'; stageFraction.value = 0
+  stage.value = 'preparing'
   phase.value = 'running'
-  try {
-    if (!audio) audio = await decodeToMono16k(file.value)
-  } catch (e) {
-    phase.value = 'idle'
-    audio = null
-    if (e instanceof AudioDecodeError) {
-      error.value = t(e.code === 'tooLong' ? 'errTooLong' : e.code === 'empty' ? 'errEmpty' : 'errDecode')
-    } else error.value = t('errDecode')
+  void acquireWakeLock()
+  if (!job || pendingResume) {
+    job = new SubtitleJob({
+      file: file.value, target: target.value, spoken: spoken.value, quality: quality.value, engine, tracks,
+      resume: pendingResume, onProgress: (p) => { progress.value = p; if (job) spokenResult.value = job.spoken }, onEvent,
+    })
+    if (pendingResume) {
+      spokenResult.value = pendingResume.spoken
+      view.value = pendingResume.translated ? 'translated' : 'original'
+    }
+    pendingResume = null
+  }
+  if (job.complete) { // saved, finished subtitles: nothing to run
+    releaseWakeLock()
+    phase.value = 'done'
     return
   }
-  if (phase.value !== 'running') return // cancelled while decoding
-  engine.run({ type: 'run', audio: audio.slice(), quality: quality.value, spoken: spoken.value, target: target.value }, onEvent)
+  try {
+    const outcome = await job.run()
+    if (outcome === 'done') {
+      markConfirmed()
+      if (!tracks.original.length) { phase.value = 'idle'; error.value = t('noSpeech'); return }
+      phase.value = 'done'
+    } else {
+      phase.value = hasCues.value || (job.nextWindow > 0) ? 'paused' : 'idle'
+      if (phase.value === 'idle') notice.value = t('cancelled')
+    }
+  } catch (e) {
+    phase.value = hasCues.value ? 'paused' : 'idle'
+    fail(e)
+  } finally {
+    releaseWakeLock()
+  }
 }
 
 function onEvent(e: WorkerEvent) {
-  if (phase.value !== 'running') return
   switch (e.type) {
     case 'device': device.value = e.device; break
-    case 'stage': stage.value = e.stage; stageFraction.value = 0; break
-    case 'stageProgress': stageFraction.value = e.fraction; break
+    case 'stage': stage.value = e.stage; break
     case 'file': files[e.file] = { loaded: e.loaded, total: e.total, done: e.done }; break
-    case 'detected': detected.value = { lang: e.lang, confident: e.confident }; break
-    case 'error': phase.value = 'idle'; error.value = t('errRun', { m: e.message }); break
-    case 'result': {
-      markConfirmed()
-      spokenResult.value = e.spoken
-      tracks.original = buildCues(e.original)
-      tracks.translated = e.translated ? buildCues(e.translated) : null
-      if (!tracks.original.length) { phase.value = 'idle'; error.value = t('noSpeech'); return }
-      view.value = tracks.translated ? 'translated' : 'original'
-      phase.value = 'done'
-      break
-    }
+    case 'detected': detected.value = { lang: e.lang, confident: e.confident }; spokenResult.value = e.lang; break
+    case 'windowResult': markConfirmed(); break
   }
 }
+// show the translation as soon as the first translated cue exists
+let shownTranslated = false
+watch(() => tracks.translated, (v) => { if (v && !shownTranslated) { shownTranslated = true; view.value = 'translated' } if (!v) shownTranslated = false })
 
-function cancel() {
-  engine.cancel()
-  phase.value = 'idle'
-  notice.value = t('cancelled')
-}
+function cancel() { job?.cancel() }
+function continueRun() { error.value = ''; void go() }
+function startOverFromPaused() { if (job?.key) void resumeStore.delete(job.key); resetResult(); phase.value = 'idle' }
 
+// ---- editor
 function seek(c: Cue) {
   if (video.value) { video.value.currentTime = c.start + 0.01; currentTime.value = c.start }
 }
 function onTime() { currentTime.value = video.value?.currentTime ?? 0 }
 function isActive(c: Cue) { return currentTime.value >= c.start && currentTime.value < c.end }
-
 function editTime(c: Cue, field: 'start' | 'end', ev: Event) {
   const v = parseFloat((ev.target as HTMLInputElement).value)
   if (!Number.isFinite(v) || v < 0) return
   c[field] = Math.round(v * 1000) / 1000
-  const fixed = resolveOverlaps(cues.value)
-  cues.value.splice(0, cues.value.length, ...fixed)
+  const fixed = resolveOverlaps(committed.value)
+  committed.value.splice(0, committed.value.length, ...fixed)
 }
 
 function save(ext: 'srt' | 'vtt') {
@@ -171,8 +285,19 @@ async function clearModels() {
   notice.value = t('cleared')
 }
 
+// ---- progress display
+const stages = ['preparing', 'loading', 'listening', 'translating'] as const
+const stageLabel = (s: string) => t('stage' + s[0]!.toUpperCase() + s.slice(1))
+const needsTranslate = computed(() => wantsNllb.value)
 const mb = (n: number) => (n / 1048576).toFixed(1)
 const spokenName = computed(() => (detected.value ? getLanguage(detected.value.lang).native : ''))
+const fraction = computed(() => (progress.value.total ? Math.min(1, progress.value.done / progress.value.total) : 0))
+const progressLine = computed(() => {
+  const p = progress.value
+  if (!p.total) return ''
+  return t('progressText', { done: formatClock(p.done), total: formatClock(p.total) })
+})
+const etaLine = computed(() => (progress.value.eta === null ? t('etaUnknown') : t('etaLeft', { eta: formatClock(progress.value.eta) })))
 watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.documentElement.dir = uiDir.value }, { immediate: true })
 </script>
 
@@ -196,14 +321,16 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
     <main>
       <h1>{{ t('tagline') }}</h1>
       <p class="promise" data-test="promise">🔒 {{ t('promise') }}</p>
+      <p class="promise file-promise" data-test="promise-file">💻 {{ t('promiseFile') }}</p>
 
       <p v-if="error" class="error" role="alert" data-test="error">{{ error }}</p>
       <p v-if="notice" class="notice" role="status" data-test="notice">{{ notice }}</p>
 
-      <section v-if="phase !== 'done'" class="card">
+      <section v-if="phase === 'idle' || phase === 'confirm'" class="card">
         <label class="drop" @dragover.prevent @drop="onDrop">
           <input type="file" accept="video/*,audio/*,.mkv" data-test="file" @change="onPick" />
           <strong>{{ file ? file.name : t('drop') }}</strong>
+          <small v-if="probe?.duration" data-test="duration">{{ formatClock(probe.duration) }}</small>
           <small>{{ t('dropHint') }}</small>
         </label>
 
@@ -226,43 +353,74 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
             </select>
           </label>
         </div>
-        <small v-if="quality === 'fast' && (target === 'fa' || spoken === 'fa')" class="hint">{{ t('betterHint') }}</small>
+        <small v-if="quality === 'fast' && (target === 'fa' || spoken === 'fa' || spoken === 'auto')" class="hint">{{ t('betterHint') }}</small>
+        <small v-if="quality === 'better' && choice.id.includes('large')" class="hint" data-test="large-hint">{{ t('betterLarge') }}</small>
         <small class="hint">{{ t('laptop') }}</small>
+        <small class="hint" data-test="webgpu-tip">{{ t('webgpuTip') }}</small>
+
+        <div v-if="saved" class="resume" data-test="resume">
+          <p>{{ saved.complete ? t('savedDone') : t('savedFound') }}</p>
+          <button v-if="saved.complete" class="primary" data-test="open-saved" @click="openSaved">{{ t('openSaved') }}</button>
+          <button v-else class="primary" data-test="continue-saved" @click="begin(false)">{{ t('continueFrom', { t: savedTime }) }}</button>
+          <button class="ghost" data-test="start-over" @click="begin(true)">{{ t('startOver') }}</button>
+        </div>
 
         <div v-if="phase === 'confirm'" class="confirm" data-test="confirm" role="dialog">
-          <h2>{{ t('confirmTitle') }}</h2>
-          <p>{{ t('confirmBody') }}</p>
-          <ul><li v-for="m in modelList" :key="m.name"><code>{{ m.name }}</code> · ~{{ m.mb }} MB</li></ul>
-          <p><strong>{{ t('confirmTotal', { n: totalMb }) }}</strong></p>
-          <button class="primary" data-test="confirm-go" @click="go">{{ t('download') }}</button>
+          <h2>{{ allConfirmedNow ? t('confirmLongTitle') : t('confirmTitle') }}</h2>
+          <template v-if="!allConfirmedNow">
+            <p>{{ t('confirmBody') }}</p>
+            <ul>
+              <li v-for="m in modelList" :key="m.name"><code>{{ m.name }}</code> · ~{{ m.mb }} MB</li>
+            </ul>
+            <p v-if="wantsNllb" class="hint">{{ t('confirmNllb') }}</p>
+            <p><strong>{{ t('confirmTotal', { n: totalMb }) }}</strong></p>
+          </template>
+          <p v-if="estimateText" data-test="estimate">{{ estimateText }}</p>
+          <p v-if="isLong" class="hint" data-test="device-note">{{ choice.device === 'wasm' ? t('confirmWasm') : t('confirmGpu') }}</p>
+          <p class="hint">{{ t('confirmKeepOpen') }}</p>
+          <button class="primary" data-test="confirm-go" @click="go">{{ allConfirmedNow ? t('start') : t('download') }}</button>
           <button class="ghost" @click="phase = 'idle'">{{ t('cancel') }}</button>
         </div>
 
-        <div v-if="phase === 'running'" class="progress" data-test="progress">
-          <ol class="stages">
-            <li v-for="s in stages" v-show="s !== 'translating' || needsTranslate" :key="s"
-                :class="{ on: s === stage, done: stages.indexOf(s) < stages.indexOf(stage) }" :data-stage="s">
-              {{ stageLabel(s) }}
-            </li>
-          </ol>
-          <p v-if="device" class="hint">{{ t('device', { d: t(device) }) }}</p>
-          <p v-if="detected" class="hint" data-test="detected">{{ t(detected.confident ? 'detected' : 'detectedUnsure', { l: spokenName }) }}</p>
-          <div v-if="stage === 'loading'">
-            <div v-for="(f, name) in files" :key="name" class="file">
-              <span>{{ t('file', { f: String(name).split('/').pop() ?? '', a: mb(f.loaded), b: mb(f.total) }) }}</span>
-              <progress :value="f.loaded" :max="f.total || 1" />
-            </div>
-            <progress v-if="!Object.keys(files).length" />
-          </div>
-          <progress v-else-if="stage === 'preparing'" />
-          <progress v-else :value="stageFraction" max="1" />
-          <button class="ghost" data-test="cancel" @click="cancel">{{ t('cancel') }}</button>
-        </div>
-
-        <button v-if="phase === 'idle'" class="primary" data-test="make" :disabled="!file" @click="start">{{ t('make') }}</button>
+        <button v-if="phase === 'idle'" class="primary" data-test="make" :disabled="!file" @click="begin(true)">{{ t('make') }}</button>
       </section>
 
-      <section v-else class="result">
+      <section v-if="phase === 'running'" class="card progress" data-test="progress">
+        <ol class="stages">
+          <li v-for="s in stages" v-show="s !== 'translating' || needsTranslate" :key="s"
+              :class="{ on: s === stage, done: stages.indexOf(s) < stages.indexOf(stage) }" :data-stage="s">
+            {{ stageLabel(s) }}
+          </li>
+        </ol>
+        <p v-if="device" class="hint">{{ t('device', { d: t(device) }) }} · {{ t('keepOpen') }}</p>
+        <p v-if="detected" class="hint" data-test="detected">{{ t(detected.confident ? 'detected' : 'detectedUnsure', { l: spokenName }) }}</p>
+        <div v-if="stage === 'loading'">
+          <div v-for="(f, name) in files" :key="name" class="file">
+            <span>{{ t('file', { f: String(name).split('/').pop() ?? '', a: mb(f.loaded), b: mb(f.total) }) }}</span>
+            <progress :value="f.loaded" :max="f.total || 1" />
+          </div>
+          <progress v-if="!Object.keys(files).length" />
+        </div>
+        <template v-else>
+          <progress v-if="progress.total" :value="fraction" max="1" data-test="bar" />
+          <progress v-else />
+          <p v-if="progress.total" class="progress-text" data-test="progress-text">{{ progressLine }} · {{ etaLine }}</p>
+        </template>
+        <div class="bar">
+          <button class="ghost" data-test="cancel" @click="cancel">{{ t('cancel') }}</button>
+        </div>
+      </section>
+
+      <section v-if="phase === 'paused'" class="card paused" data-test="paused">
+        <p>{{ t('paused') }}</p>
+        <p v-if="progress.total" class="progress-text">{{ progressLine }}</p>
+        <div class="bar">
+          <button class="primary" data-test="continue" @click="continueRun">{{ t('continueFrom', { t: formatClock(Math.min(progress.total ?? Infinity, (job?.nextWindow ?? 0) * HOP_S)) }) }}</button>
+          <button class="ghost" data-test="start-over-paused" @click="startOverFromPaused">{{ t('startOver') }}</button>
+        </div>
+      </section>
+
+      <section v-if="inResult" class="result">
         <div class="player">
           <video ref="video" :src="videoUrl" controls playsinline data-test="video" @timeupdate="onTime">
             <track :key="vttUrl" kind="subtitles" :src="vttUrl" :srclang="viewLang" :label="getLanguage(viewLang).native" default />
@@ -274,16 +432,17 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
             </div>
             <button class="primary" data-test="dl-srt" @click="save('srt')">{{ t('downloadSrt') }}</button>
             <button class="primary" data-test="dl-vtt" @click="save('vtt')">{{ t('downloadVtt') }}</button>
-            <button class="ghost" data-test="new-file" @click="phase = 'idle'">{{ t('newFile') }}</button>
+            <button v-if="phase === 'done'" class="ghost" data-test="new-file" @click="phase = 'idle'">{{ t('newFile') }}</button>
           </div>
+          <p v-if="phase !== 'done'" class="hint">{{ t('partialNote') }}</p>
         </div>
         <div class="editor">
           <p class="hint">{{ t('editHint') }}</p>
           <div class="rows" data-test="rows">
-            <div v-for="c in cues" :key="c.id" class="row" :class="{ active: isActive(c) }" data-test="row" @click="seek(c)">
-              <input type="number" step="0.1" min="0" :value="c.start" :aria-label="t('start')" dir="ltr" @click.stop @change="editTime(c, 'start', $event)" />
-              <input type="number" step="0.1" min="0" :value="c.end" :aria-label="t('end')" dir="ltr" @click.stop @change="editTime(c, 'end', $event)" />
-              <textarea v-model="c.text" rows="2" :dir="viewRtl ? 'rtl' : 'ltr'" :class="{ rtl: viewRtl }" :aria-label="t('text')" data-test="row-text" @click.stop />
+            <div v-for="c in cues" :key="(c.pending ? 'p' : 'c') + c.id" class="row" :class="{ active: isActive(c), pending: c.pending }" data-test="row" :title="c.pending ? t('stillFinishing') : ''" @click="seek(c)">
+              <input type="number" step="0.1" min="0" :value="c.start" :disabled="c.pending" :aria-label="t('start')" dir="ltr" @click.stop @change="editTime(c, 'start', $event)" />
+              <input type="number" step="0.1" min="0" :value="c.end" :disabled="c.pending" :aria-label="t('end')" dir="ltr" @click.stop @change="editTime(c, 'end', $event)" />
+              <textarea v-model="c.text" rows="2" :disabled="c.pending" :dir="viewRtl ? 'rtl' : 'ltr'" :class="{ rtl: viewRtl }" :aria-label="t('text')" data-test="row-text" @click.stop />
             </div>
           </div>
         </div>
