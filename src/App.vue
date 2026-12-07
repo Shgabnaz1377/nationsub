@@ -18,6 +18,7 @@ import { resumeKey, resumeStore, type ResumeRecord } from './lib/resumeStore'
 import { HOP_S } from './lib/windows'
 import { resolveRange } from './lib/range'
 import type { WorkerEvent } from './lib/protocol'
+import { LEGACY_CACHE_NAME, MODEL_CACHE_NAME } from './lib/modelCache'
 
 type Phase = 'idle' | 'confirm' | 'running' | 'paused' | 'done'
 
@@ -143,11 +144,36 @@ const rangeError = computed(() => (rangeResult.value.ok ? '' : t(({ format: 'err
 const rangeLength = computed(() => (range.value ? range.value.to - range.value.from : (probe.value?.duration ?? 0)))
 const totalMb = computed(() => modelList.value.reduce((s, m) => s + m.mb, 0))
 const confirmedKey = (id: string) => `nationsub:downloaded:${id}`
-function allConfirmed() {
-  try { return modelList.value.every((m) => localStorage.getItem(confirmedKey(m.name)) === '1') } catch { return false }
+/** The "downloaded" flag is only believed if the files are really in the browser cache (flags alone were wrong once). */
+async function allConfirmed() {
+  try { if (!modelList.value.every((m) => localStorage.getItem(confirmedKey(m.name)) === '1')) return false } catch { return false }
+  if (import.meta.env.VITE_MOCK_WORKER) return true
+  try {
+    const urls: string[] = []
+    for (const n of [MODEL_CACHE_NAME, LEGACY_CACHE_NAME]) urls.push(...(await (await caches.open(n)).keys()).map((r) => r.url))
+    return modelList.value.every((m) => urls.some((u) => u.includes(`/${m.name}/resolve/`)))
+  } catch { return false }
 }
 function markConfirmed() {
+  // not when the browser refused to keep a file: the next run has to download again, and must say so
+  if (cacheFailed.value) return
   try { modelList.value.forEach((m) => localStorage.setItem(confirmedKey(m.name), '1')) } catch { /* ignore */ }
+}
+const cacheFailed = ref(false)
+const cacheWarning = ref('')
+/** Ask the browser to keep the models for good, and warn if there is clearly not enough room. */
+async function checkStorage() {
+  cacheFailed.value = false; cacheWarning.value = ''
+  try {
+    const st = navigator.storage
+    if (!st) return
+    if (st.persist && !(await st.persisted?.())) await st.persist().catch(() => false)
+    const est = await st.estimate?.()
+    if (est?.quota && est.usage !== undefined) {
+      const freeMb = Math.round((est.quota - est.usage) / 1048576)
+      if (!(await allConfirmed()) && freeMb < totalMb.value * 1.15) cacheWarning.value = t('cacheNoRoom', { free: freeMb, need: totalMb.value })
+    }
+  } catch { /* storage info is optional */ }
 }
 const allConfirmedNow = ref(false) // true: models already downloaded, so the dialog only shows the estimate
 const isLong = computed(() => rangeLength.value > 20 * 60)
@@ -204,7 +230,7 @@ const savedTime = computed(() => (saved.value ? formatClock(Math.min(saved.value
 
 // ---- run control
 let pendingResume: ResumeRecord | null = null
-function begin(fresh: boolean) {
+async function begin(fresh: boolean) {
   if (!file.value) return
   error.value = ''; notice.value = ''
   if (fresh) {
@@ -214,7 +240,7 @@ function begin(fresh: boolean) {
   } else {
     pendingResume = saved.value
   }
-  allConfirmedNow.value = allConfirmed()
+  allConfirmedNow.value = await allConfirmed()
   if (!allConfirmedNow.value || isLong.value) { phase.value = 'confirm'; return }
   runPromise = go()
 }
@@ -252,6 +278,7 @@ async function go() {
   if (!file.value) return
   detected.value = null
   lastWorkerError = ''
+  await checkStorage()
   Object.keys(files).forEach((k) => delete files[k])
   stage.value = 'preparing'
   phase.value = 'running'
@@ -309,6 +336,13 @@ function onEvent(e: WorkerEvent) {
       notice.value = e.to ? t('translatorFellBack', { from: e.from, to: e.to, why: e.reason.slice(0, 160) }) : t('translatorFallback')
       break
     case 'error': lastWorkerError = e.message; break
+    case 'cache':
+      if (e.status === 'failed') {
+        cacheFailed.value = true
+        cacheWarning.value = t('cacheRefused', { f: e.file, mb: Math.round(e.bytes / 1048576), why: (e.reason ?? '').slice(0, 160) })
+        try { modelList.value.forEach((m) => localStorage.removeItem(confirmedKey(m.name))) } catch { /* ignore */ }
+      }
+      break
     case 'detected': detected.value = { lang: e.lang, confident: e.confident, guess: e.guess, usedFallback: e.usedFallback }; spokenResult.value = e.lang; if (e.confident) rememberSpoken(e.lang); break
     case 'windowResult': markConfirmed(); break
   }
@@ -360,7 +394,7 @@ function save(ext: 'srt' | 'vtt') {
 }
 
 async function clearModels() {
-  try { await caches.delete('transformers-cache') } catch { /* ignore */ }
+  try { await caches.delete(LEGACY_CACHE_NAME); await caches.delete(MODEL_CACHE_NAME) } catch { /* ignore */ }
   try { Object.keys(localStorage).filter((k) => k.startsWith('nationsub:downloaded:') || k === AVOID_KEY).forEach((k) => localStorage.removeItem(k)) } catch { /* ignore */ }
   avoid.value = {}
   notice.value = t('cleared')
@@ -412,6 +446,7 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
       </details>
 
       <p v-if="error" class="error" role="alert" data-test="error">{{ error }}</p>
+      <p v-if="cacheWarning" class="notice warn" role="alert" data-test="cache-warning">{{ cacheWarning }}</p>
       <p v-if="notice" class="notice" role="status" data-test="notice">{{ notice }}</p>
 
       <section v-if="phase === 'idle' || phase === 'confirm'" class="card">

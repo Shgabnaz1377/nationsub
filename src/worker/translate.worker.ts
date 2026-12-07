@@ -4,16 +4,18 @@ import ortWasm from '../../node_modules/onnxruntime-web/dist/ort-wasm-simd-threa
 import ortMjs from '../../node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.asyncify.mjs?url'
 import { MODEL_HOST, type TranslatorChoice } from '../lib/config'
 import { revisionOf } from '../lib/mirror'
+import { installModelCache } from '../lib/modelCache'
 import { getLanguage, toNllb } from '../lib/languages'
 import type { TranslateRequest, TranslatorRequest, TranslatorStart, WorkerEvent } from '../lib/protocol'
 import { TranslatorUnavailableError, choiceLabel, loadFirstWorking } from '../lib/translatorChain'
 
 env.remoteHost = MODEL_HOST
 env.allowLocalModels = false
-env.useBrowserCache = true
 if (env.backends.onnx.wasm) env.backends.onnx.wasm.wasmPaths = { mjs: ortMjs, wasm: ortWasm }
 
 const post = (e: WorkerEvent) => self.postMessage(e)
+// models are kept in our own, verified cache (see modelCache.ts); a refused write is reported, not hidden
+installModelCache(env, (e) => post({ type: 'cache', status: e.kind, file: e.url.split('/').pop() ?? e.url, bytes: e.bytes, reason: e.kind === 'failed' ? e.reason : undefined }))
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Translate = (spoken: string, target: string, texts: string[]) => Promise<string[]>

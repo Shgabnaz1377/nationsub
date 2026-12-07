@@ -15,6 +15,8 @@ declare global {
     __mockEmpty?: boolean
     /** mock-only: the worker reports an error event while carrying on */
     __mockWorkerError?: string
+    /** mock-only: the browser refuses to keep the model file in its cache */
+    __mockCacheRefused?: boolean
     /** mock-only: the translator cannot start while the speech model is loaded (it works after releaseSpeech) */
     __mockTranslatorNeedsRoom?: boolean
     /** mock-only: the translator can never start */
@@ -52,6 +54,9 @@ export function createMockEngine(): Engine {
       await later(100, () => emit({ type: 'file', file: 'mock.onnx', loaded: 50, total: 100, done: false }))
       await later(900, () => emit({ type: 'file', file: 'mock.onnx', loaded: 100, total: 100, done: true }))
       if (req.spoken === 'auto') emit({ type: 'detected', lang: cfg.spoken, confident: !unsure, guess: 'en', usedFallback: unsure && !!req.fallbackSpoken })
+      emit(window.__mockCacheRefused
+        ? { type: 'cache', status: 'failed', file: 'encoder_model_fp16.onnx', bytes: 1215 * 1048576, reason: 'QuotaExceededError: Quota exceeded' }
+        : { type: 'cache', status: 'stored', file: 'encoder_model_fp16.onnx', bytes: 1215 * 1048576 })
       if (window.__mockWorkerError) emit({ type: 'error', message: window.__mockWorkerError })
       emit({ type: 'ready' })
     },

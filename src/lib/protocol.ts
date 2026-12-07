@@ -55,6 +55,8 @@ export type WorkerEvent =
   | { type: 'stage'; stage: Stage }
   | { type: 'file'; file: string; loaded: number; total: number; done: boolean }
   | { type: 'ready' }
+  /** a model file was found in the cache (hit), kept in it (stored), or the browser refused to keep it (failed) */
+  | { type: 'cache'; status: 'hit' | 'stored' | 'failed'; file: string; bytes: number; reason?: string }
   /** lang = the language that will be used; guess = what the model thought; usedFallback = the user's last choice replaced an unsure guess */
   | { type: 'detected'; lang: string; confident: boolean; guess: string; usedFallback: boolean }
   | ({ type: 'windowResult' } & WindowResult)
