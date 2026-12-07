@@ -41,7 +41,7 @@ const rangeTo = ref('')
 const useBest = ref(false)
 const probe = ref<{ duration: number | null } | null>(null)
 const saved = ref<ResumeRecord | null>(null)
-const tracks = reactive<Tracks>({ original: [], translated: null, tailOriginal: [], tailTranslated: [] })
+const tracks = reactive<Tracks>({ original: [], tailOriginal: [] })
 const spokenResult = ref('en')
 const view = ref<'original' | 'translated'>('original')
 const video = ref<HTMLVideoElement | null>(null)
@@ -49,13 +49,24 @@ const currentTime = ref(0)
 const showSettings = ref(false)
 let job: SubtitleJob | null = null
 
-const showingTranslated = computed(() => view.value === 'translated' && !!tracks.translated)
-const committed = computed(() => (showingTranslated.value ? tracks.translated! : tracks.original))
-const tail = computed(() => (showingTranslated.value ? tracks.tailTranslated : tracks.tailOriginal))
-const cues = computed(() => [...committed.value, ...tail.value])
+// ONE list of cues; each carries its own translation, so the two languages can not drift apart
+const hasTranslation = computed(() => tracks.original.some((c) => c.translation !== undefined))
+const showingTranslated = computed(() => view.value === 'translated' && hasTranslation.value)
+const committed = computed(() => tracks.original)
+const cues = computed(() => [...tracks.original, ...tracks.tailOriginal])
 const viewLang = computed(() => (showingTranslated.value ? target.value : spokenResult.value))
 const viewRtl = computed(() => isRtl(viewLang.value))
-const hasBoth = computed(() => !!tracks.translated)
+const hasBoth = hasTranslation
+/** the cues as they are shown, played and exported in the chosen language */
+const shownCues = computed<Cue[]>(() =>
+  showingTranslated.value ? cues.value.filter((c) => c.translation).map((c) => ({ ...c, text: c.translation! })) : cues.value,
+)
+const rowText = (c: Cue) => (showingTranslated.value ? (c.translation ?? '') : c.text)
+function setRowText(c: Cue, v: string) {
+  if (showingTranslated.value) c.translation = v
+  else c.text = v
+}
+const translationPending = (c: Cue) => showingTranslated.value && c.translation === undefined
 const hasCues = computed(() => cues.value.length > 0)
 const inResult = computed(() => (phase.value === 'running' && hasCues.value) || phase.value === 'paused' || phase.value === 'done')
 
@@ -64,9 +75,9 @@ const vttUrl = ref('')
 let vttTimer: ReturnType<typeof setTimeout> | undefined
 function rebuildVtt() {
   if (vttUrl.value) URL.revokeObjectURL(vttUrl.value)
-  vttUrl.value = URL.createObjectURL(new Blob([toVtt(cues.value, viewRtl.value)], { type: 'text/vtt' }))
+  vttUrl.value = URL.createObjectURL(new Blob([toVtt(shownCues.value, viewRtl.value)], { type: 'text/vtt' }))
 }
-watch([cues, viewRtl], () => {
+watch([shownCues, viewRtl], () => {
   clearTimeout(vttTimer)
   vttTimer = setTimeout(rebuildVtt, 250)
 }, { deep: true })
@@ -81,7 +92,7 @@ watch(vttUrl, () => {
 
 // ---- saving edits
 let saveTimer: ReturnType<typeof setTimeout> | undefined
-watch(() => [tracks.original, tracks.translated], () => {
+watch(() => tracks.original, () => {
   clearTimeout(saveTimer)
   saveTimer = setTimeout(() => { void job?.persist() }, 1500)
 }, { deep: true })
@@ -141,7 +152,7 @@ async function setFile(f: File | undefined | null) {
 }
 function resetResult() {
   job = null
-  tracks.original = []; tracks.translated = null; tracks.tailOriginal = []; tracks.tailTranslated = []
+  tracks.original = []; tracks.tailOriginal = []
   progress.value = { done: 0, total: null, eta: null, speed: null }
 }
 function onPick(e: Event) { void setFile((e.target as HTMLInputElement).files?.[0]) }
@@ -223,7 +234,7 @@ async function go() {
     })
     if (pendingResume) {
       spokenResult.value = pendingResume.spoken
-      view.value = pendingResume.translated ? 'translated' : 'original'
+      view.value = pendingResume.original.some((c) => c.translation !== undefined) ? 'translated' : 'original'
     }
     pendingResume = null
   }
@@ -262,7 +273,7 @@ function onEvent(e: WorkerEvent) {
 }
 // show the translation as soon as the first translated cue exists
 let shownTranslated = false
-watch(() => tracks.translated, (v) => { if (v && !shownTranslated) { shownTranslated = true; view.value = 'translated' } if (!v) shownTranslated = false })
+watch(hasTranslation, (v) => { if (v && !shownTranslated) { shownTranslated = true; view.value = 'translated' } if (!v) shownTranslated = false })
 
 function cancel() { job?.cancel() }
 function continueRun() { error.value = ''; void go() }
@@ -283,7 +294,7 @@ function editTime(c: Cue, field: 'start' | 'end', ev: Event) {
 }
 
 function save(ext: 'srt' | 'vtt') {
-  const body = ext === 'srt' ? toSrt(cues.value, viewRtl.value) : toVtt(cues.value, viewRtl.value)
+  const body = ext === 'srt' ? toSrt(shownCues.value, viewRtl.value) : toVtt(shownCues.value, viewRtl.value)
   const url = URL.createObjectURL(new Blob([body], { type: 'text/plain;charset=utf-8' }))
   const a = document.createElement('a')
   a.href = url
@@ -475,7 +486,7 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
             <div v-for="c in cues" :key="(c.pending ? 'p' : 'c') + c.id" class="row" :class="{ active: isActive(c), pending: c.pending }" data-test="row" :title="c.pending ? t('stillFinishing') : ''" @click="seek(c)">
               <input type="number" step="0.1" min="0" :value="c.start" :disabled="c.pending" :aria-label="t('start')" dir="ltr" @click.stop @change="editTime(c, 'start', $event)" />
               <input type="number" step="0.1" min="0" :value="c.end" :disabled="c.pending" :aria-label="t('end')" dir="ltr" @click.stop @change="editTime(c, 'end', $event)" />
-              <textarea v-model="c.text" rows="2" :disabled="c.pending" :dir="viewRtl ? 'rtl' : 'ltr'" :class="{ rtl: viewRtl }" :aria-label="t('text')" data-test="row-text" @click.stop />
+              <textarea :value="rowText(c)" rows="2" :disabled="c.pending || translationPending(c)" :placeholder="translationPending(c) ? '…' : ''" :dir="viewRtl ? 'rtl' : 'ltr'" :class="{ rtl: viewRtl }" :aria-label="t('text')" data-test="row-text" @click.stop @input="setRowText(c, ($event.target as HTMLTextAreaElement).value)" />
             </div>
           </div>
         </div>

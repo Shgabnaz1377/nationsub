@@ -16,6 +16,11 @@ export interface Cue {
   text: string
   /** still open: the next window may change it, so it is shown but not editable */
   pending?: boolean
+  /**
+   * The subtitle-language text of THIS cue. It lives on the cue itself (same id, same times), so
+   * the two languages can never drift apart. undefined = not translated yet.
+   */
+  translation?: string
 }
 
 export interface SegmentOptions {

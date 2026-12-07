@@ -120,4 +120,4 @@ From a real Chrome test of v1.1 (WebGPU, Better): Persian transcript near-perfec
 - Speed: NLLB on WebGPU when available, batched translate calls, translation in its own worker overlapping transcription of the next window. (Whisper batching is not possible in transformers.js.)
 - Range: optional From/To (mm:ss or h:mm:ss); resume and progress respect it; cue times stay relative to the whole film.
 - Keep: streaming, 4 hour cap, resume, nothing uploaded.
-
+- Alignment fix (real 70 min film): translation is stored ON each cue (same id and times), translated as its own unit and capped relative to the source; the English is never re-segmented, so it cannot drift from the Persian.

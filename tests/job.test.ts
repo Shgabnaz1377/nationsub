@@ -9,7 +9,7 @@ import { SAMPLE_RATE_16K, keepRange } from '../src/lib/windows'
 import { rangeWindows } from '../src/lib/range'
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
-const tracks = (): Tracks => ({ original: [], translated: null, tailOriginal: [], tailTranslated: [] })
+const tracks = (): Tracks => ({ original: [], tailOriginal: [] })
 const file = { name: 'film.mkv', size: 123456 } as File
 
 /** A film of `duration` seconds that yields tone windows (never silent). */
@@ -78,16 +78,15 @@ describe('translation overlaps with transcription', () => {
     const at = (s: string) => f.log.indexOf(s)
     expect(at('asr-start 1')).toBeGreaterThan(-1)
     expect(at('asr-start 1')).toBeLessThan(at('tr-end w0'))
-    expect(at('asr-start 2')).toBeLessThan(at('tr-end w1'))
+    expect(at('asr-start 3')).toBeLessThan(at('tr-end w1')) // window 3 is heard while window 1's cue is still being translated
   })
   it('keeps both tracks complete, in order, with one cue per window', async () => {
     const f = fakeEngine()
     const t = tracks()
     await make(f, t).run()
     expect(t.original.map((c) => c.text)).toEqual(Array.from({ length: 10 }, (_, k) => `w${k}`))
-    expect(t.translated!.map((c) => c.text)).toEqual(Array.from({ length: 10 }, (_, k) => `T:w${k}`))
+    expect(t.original.map((c) => c.translation)).toEqual(Array.from({ length: 10 }, (_, k) => `T:w${k}`))
     expect(t.tailOriginal).toEqual([])
-    expect(t.tailTranslated).toEqual([])
   })
   it('never runs more than 2 windows ahead of the translator', async () => {
     const f = fakeEngine({ asrDelay: 1, trDelay: 40 })
@@ -99,7 +98,7 @@ describe('translation overlaps with transcription', () => {
     let started = 0
     f.engine.process = async (req) => { started++; maxGap = Math.max(maxGap, started - transDone); return p(req) }
     await make(f, tracks()).run()
-    expect(maxGap).toBeLessThanOrEqual(3) // 2 in flight + the one being heard
+    expect(maxGap).toBeLessThanOrEqual(4) // 2 in flight + the open cue + the one being heard
   })
   it('translates sentence by sentence, in one batch per window', async () => {
     const f = fakeEngine()
@@ -108,7 +107,7 @@ describe('translation overlaps with transcription', () => {
     await make(f, t, {}, 26).run()
     expect(f.translateCalls).toHaveLength(1)
     expect(f.translateCalls[0]).toEqual(['سلام، خوش اومدید.', 'بفرمایید منو.'])
-    expect(t.translated![0]!.text).toBe('T:سلام، خوش اومدید. T:بفرمایید منو.')
+    expect(t.original[0]!.translation).toBe('T:سلام، خوش اومدید. T:بفرمایید منو.')
   })
   it('applies the glossary before translating', async () => {
     const f = fakeEngine()
@@ -121,7 +120,7 @@ describe('translation overlaps with transcription', () => {
     const t = tracks()
     await make(f, t, { target: 'fa' }).run()
     expect(f.translateCalls).toHaveLength(0)
-    expect(t.translated).toBeNull()
+    expect(t.original.every((c) => c.translation === undefined)).toBe(true)
     expect(t.original).toHaveLength(10)
   })
 })
@@ -150,7 +149,7 @@ describe('resume with a translator that lags behind', () => {
     expect(await job2.run()).toBe('done')
     expect(started[0]).toBe(rec!.nextWindow)
     expect(t2.original.map((c) => c.text)).toEqual(Array.from({ length: 20 }, (_, k) => `w${k}`))
-    expect(t2.translated!.map((c) => c.text)).toEqual(Array.from({ length: 20 }, (_, k) => `T:w${k}`))
+    expect(t2.original.map((c) => c.translation)).toEqual(Array.from({ length: 20 }, (_, k) => `T:w${k}`))
   })
   it('saves finished work so reopening needs no run', async () => {
     const f = fakeEngine()
@@ -203,5 +202,81 @@ describe('From / To range', () => {
     await job2.run()
     expect(started[0]).toBe(rec!.nextWindow)
     expect(t2.original.map((c) => c.text)).toEqual(Array.from({ length: 19 }, (_, i) => `w${i + 1}`))
+  })
+})
+
+/** An engine whose ASR returns exactly these cue texts (one per window) and whose translator is scripted. */
+function scripted(texts: string[], translate: (segments: string[]) => string[]) {
+  const f = fakeEngine({ asrDelay: 1, trDelay: 1 })
+  f.engine.process = async (req) => ({ index: req.index, spoken: 'fa', original: [{ text: texts[req.index]!, timestamp: [req.keepFrom + 0.5, req.keepFrom + 2.5] as [number, number] }] })
+  f.engine.translate = async (_s, segs) => translate(segs)
+  return f
+}
+
+describe('every cue keeps its own translation (no drift between the two languages)', () => {
+  it('N cues in -> N translations out, same ids, same order, even when one translation runs away', async () => {
+    const texts = Array.from({ length: 12 }, (_, k) => `cue ${k}`)
+    texts[4] = 'yek do se chahar panj'
+    texts[5] = 'shish haft'
+    const runaway = Array.from({ length: 80 }, (_, i) => (i % 9 === 8 ? 'seven' : ['One', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'][i % 8])).join(', ')
+    const f = scripted(texts, (segs) => segs.map((x) => (x === 'yek do se chahar panj' ? runaway : `T:${x}`)))
+    const t = tracks()
+    await make(f, t, {}, 12 * 26).run()
+    expect(t.original).toHaveLength(12)
+    expect(t.original.map((c) => c.id)).toEqual(Array.from({ length: 12 }, (_, i) => i + 1))
+    expect(t.original.map((c) => c.text)).toEqual(texts)
+    t.original.forEach((c, i) => {
+      expect(c.translation).toBeDefined()
+      if (i === 4) return
+      // every other cue holds exactly ITS translation: nothing shifted by the runaway next to it
+      expect(c.translation).toBe(`T:${texts[i]}`)
+    })
+    // the runaway is capped relative to its 5-word source and starts like the translation it was
+    const run = t.original[4]!.translation!
+    expect(run.split(/\s+/).length).toBeLessThanOrEqual(Math.ceil(5 * 2.5) + 3)
+    expect(run.startsWith('One, two')).toBe(true)
+    expect(t.original[5]!.translation).toBe('T:shish haft')
+  })
+  it('a translation stays whole on its cue: "I\'m going to go." is never split across cues', async () => {
+    const texts = ['میخوام برم', 'نگاه کنم؟', 'لقب اسم دومه']
+    const f = scripted(texts, (segs) => segs.map((x) => ({ 'میخوام برم': "I'm going to go.", 'نگاه کنم؟': 'Should I look?', 'لقب اسم دومه': 'Title is the second name.' })[x] ?? ''))
+    const t = tracks()
+    await make(f, t, {}, 3 * 26).run()
+    expect(t.original.map((c) => c.translation)).toEqual(["I'm going to go.", 'Should I look?', 'Title is the second name.'])
+    expect(t.original.map((c) => c.id)).toEqual([1, 2, 3])
+  })
+  it('a repeating translation is collapsed on its own cue', async () => {
+    const f = scripted(['الف', 'ب'], (segs) => segs.map((x) => (x === 'الف' ? 'No no no no no no no no' : 'Fine.')))
+    const t = tracks()
+    await make(f, t, {}, 2 * 26).run()
+    expect(t.original.map((c) => c.translation)).toEqual(['No', 'Fine.'])
+  })
+  it('a batch that returns the wrong number of pieces is redone piece by piece, still aligned', async () => {
+    const texts = ['یک. دو.', 'سه', 'چهار. پنج']
+    const f = scripted(texts, (segs) => (segs.length > 1 ? segs.slice(0, 1).map((x) => `T:${x}`) : segs.map((x) => `T:${x}`)))
+    const t = tracks()
+    await make(f, t, {}, 3 * 26).run()
+    expect(t.original.map((c) => c.translation)).toEqual(['T:یک. T:دو.', 'T:سه', 'T:چهار. T:پنج'])
+  })
+  it('after a stopped run, cues that were still waiting for a translation get it on resume', async () => {
+    const f1 = scripted(['a a', 'b b', 'c c', 'd d'], (segs) => segs.map((x) => `T:${x}`))
+    f1.engine.translate = async () => {
+      await sleep(500)
+      return ['never']
+    }
+    const t1 = tracks()
+    const job1 = make(f1, t1, {}, 4 * 26)
+    const run1 = job1.run()
+    await sleep(120)
+    job1.cancel()
+    await run1
+    await job1.persist() // what a closed tab would have left: cues committed, translation not done
+    const rec = await resumeStore.get(job1.key!)
+    expect(rec!.original.length).toBeGreaterThan(0)
+    expect(rec!.original.some((c) => c.translation === undefined)).toBe(true)
+    const f2 = scripted(['a a', 'b b', 'c c', 'd d'], (segs) => segs.map((x) => `T:${x}`))
+    const t2 = tracks()
+    await make(f2, t2, { resume: rec }, 4 * 26).run()
+    expect(t2.original.map((c) => c.translation)).toEqual(['T:a a', 'T:b b', 'T:c c', 'T:d d'])
   })
 })

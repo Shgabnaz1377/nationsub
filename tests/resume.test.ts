@@ -39,6 +39,16 @@ describe('resume store (IndexedDB)', () => {
     expect(await resumeStore.get(resumeKey({ ...base, target: 'it' }))).toBeNull()
     expect(await resumeStore.get(resumeKey({ ...base, quality: 'fast' }))).toBeNull()
   })
+  it('saves the state at the moment of the call, even if the caller keeps changing its data', async () => {
+    const r = rec()
+    const pending = resumeStore.put(r)
+    r.original.push({ id: 2, start: 5, end: 6, text: 'added after the call' })
+    r.nextWindow = 999
+    await pending
+    const got = await resumeStore.get(resumeKey(base))
+    expect(got?.original).toHaveLength(1)
+    expect(got?.nextWindow).toBe(167)
+  })
   it('overwrites on later saves (progress moves forward) and can delete', async () => {
     await resumeStore.put(rec())
     await resumeStore.put(rec({ nextWindow: 200 }))
