@@ -6,6 +6,8 @@ declare global {
   interface Window {
     /** mock-only: indexes of the windows the fake worker processed, for the smoke test */
     __mockLog?: number[]
+    /** mock-only: how many translate() calls were made */
+    __mockTranslateCalls?: number
   }
 }
 
@@ -13,7 +15,8 @@ declare global {
 export function createMockEngine(): Engine {
   let timers: ReturnType<typeof setTimeout>[] = []
   let rejectors: Array<(e: Error) => void> = []
-  let cfg = { spoken: 'en', target: 'en' }
+  let cfg = { spoken: 'en' }
+  let translatorTarget = 'en'
   let emitEvent: (e: WorkerEvent) => void = () => undefined
   const later = <T>(ms: number, fn: () => T) =>
     new Promise<T>((resolve, reject) => {
@@ -23,7 +26,8 @@ export function createMockEngine(): Engine {
   return {
     async start(req, onEvent) {
       window.__mockLog = []
-      cfg = { spoken: req.spoken === 'auto' ? 'en' : req.spoken, target: req.target }
+      window.__mockTranslateCalls = 0
+      cfg = { spoken: req.spoken === 'auto' ? 'en' : req.spoken }
       const emit = (emitEvent = (e: WorkerEvent) => onEvent(e))
       emit({ type: 'device', device: 'wasm' })
       emit({ type: 'stage', stage: 'loading' })
@@ -43,13 +47,14 @@ export function createMockEngine(): Engine {
         for (let t = from; t + 2 <= to; t += 6) chunks.push({ text: `${prefix} ${req.index}.${Math.round(t)}`, timestamp: [t, t + 2] as [number, number] })
         return keepChunks(chunks, req.keepFrom, req.keepTo)
       }
-      const translated = cfg.target === cfg.spoken ? null : make(cfg.target === 'fa' ? 'سلام' : 'Hello again')
-      return later<WindowResult>(30, () => ({
-        index: req.index,
-        spoken: cfg.spoken,
-        original: make('Hello'),
-        translated,
-      }))
+      return later<WindowResult>(30, () => ({ index: req.index, spoken: cfg.spoken, original: make('Hello') }))
+    },
+    startTranslator(req) {
+      translatorTarget = req.target
+    },
+    translate(_spoken, texts) {
+      window.__mockTranslateCalls = (window.__mockTranslateCalls ?? 0) + 1
+      return later(40, () => texts.map((t) => `${translatorTarget === 'fa' ? 'سلام' : 'Hello again'} ${t}`))
     },
     cancel() {
       timers.forEach(clearTimeout)

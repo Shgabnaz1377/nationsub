@@ -1,4 +1,4 @@
-import type { Quality } from './config'
+import type { Quality, Translator } from './config'
 import type { RawChunk } from './segments'
 
 export type Stage = 'loading' | 'listening' | 'translating'
@@ -8,8 +8,6 @@ export interface StartRequest {
   quality: Quality
   /** language code, or 'auto' (detected on the first window with sound) */
   spoken: string
-  /** subtitle language code */
-  target: string
 }
 
 export interface WindowRequest {
@@ -28,8 +26,26 @@ export interface WindowResult {
   spoken: string
   /** absolute times, already limited to the window's own range */
   original: RawChunk[]
-  translated: RawChunk[] | null
 }
+
+/** The translator runs in its own worker so it can work on window N while Whisper hears window N+1. */
+export interface TranslatorStart {
+  type: 'tstart'
+  translator: Translator
+  /** subtitle language code */
+  target: string
+}
+
+export interface TranslateRequest {
+  type: 'translate'
+  id: number
+  /** spoken language code */
+  spoken: string
+  /** short pieces (sentences), already glossary-processed */
+  texts: string[]
+}
+
+export type TranslatorRequest = TranslatorStart | TranslateRequest
 
 export type WorkerEvent =
   | { type: 'device'; device: 'webgpu' | 'wasm' }
@@ -38,4 +54,6 @@ export type WorkerEvent =
   | { type: 'ready' }
   | { type: 'detected'; lang: string; confident: boolean }
   | ({ type: 'windowResult' } & WindowResult)
+  | { type: 'translated'; id: number; texts: string[] }
+  | { type: 'translatorFallback'; reason: string }
   | { type: 'error'; message: string }

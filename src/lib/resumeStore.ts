@@ -1,5 +1,5 @@
 import type { AssemblerState } from './assembler'
-import type { Quality } from './config'
+import type { Quality, Translator } from './config'
 import type { Cue } from './segments'
 
 export interface ResumeRecord {
@@ -15,6 +15,8 @@ export interface ResumeRecord {
   asmOriginal: AssemblerState
   asmTranslated: AssemblerState | null
   complete: boolean
+  /** the From/To range this run covers (null = whole film) */
+  range?: { from: number; to: number } | null
 }
 
 export interface KeyParts {
@@ -23,11 +25,17 @@ export interface KeyParts {
   duration: number
   target: string
   quality: Quality
+  /** only part of the key when it differs from the default, so v1.1 saves stay valid */
+  translator?: Translator
+  range?: { from: number; to: number } | null
 }
 
 /** file name + size + duration + subtitle language + quality, as the brief asks. */
 export function resumeKey(p: KeyParts): string {
-  return [p.name, p.size, Math.round(p.duration), p.target, p.quality].join('|')
+  const parts: (string | number)[] = [p.name, p.size, Math.round(p.duration), p.target, p.quality]
+  if (p.translator && p.translator !== 'standard') parts.push(`t:${p.translator}`)
+  if (p.range) parts.push(`r:${Math.round(p.range.from)}-${Math.round(p.range.to)}`)
+  return parts.join('|')
 }
 
 const DB = 'nationsub'
