@@ -1,6 +1,10 @@
 /** Strings added for full-length movies (v1.1). They override same-named keys in i18n.ts. */
 export const longStrings: Record<'en' | 'it' | 'fa', Record<string, string>> = {
   en: {
+    errNoAudio: 'No sound could be read from this part of the file. Try From 0:00, or convert the film to mp4 with AAC audio.',
+    noSpeechIn: 'No speech was found between {a} and {b}.',
+    noSpeechDetail: '({n} pieces checked: {s} silent, {e} with no text.)',
+    noSpeechAllSilent: 'All {n} pieces are silent: this part may be music or silence, or the audio track is not the one with the voices.',
     detectUnsure: 'Not sure which language is spoken (best guess: {g}).',
     detectUsing: 'Using {l}, your last choice.',
     detectSetByHand: 'Wrong? Start again with the right language:',
@@ -51,6 +55,10 @@ export const longStrings: Record<'en' | 'it' | 'fa', Record<string, string>> = {
     keepOpen: 'Keep this tab open while it runs.',
   },
   it: {
+    errNoAudio: 'Non è stato possibile leggere audio da questa parte del file. Prova Da 0:00, oppure converti il film in mp4 con audio AAC.',
+    noSpeechIn: 'Nessun parlato trovato tra {a} e {b}.',
+    noSpeechDetail: '({n} pezzi controllati: {s} silenziosi, {e} senza testo.)',
+    noSpeechAllSilent: 'Tutti i {n} pezzi sono silenziosi: questa parte può essere musica o silenzio, oppure la traccia audio non è quella con le voci.',
     detectUnsure: 'Non sono sicuro della lingua parlata (ipotesi: {g}).',
     detectUsing: 'Uso {l}, la tua ultima scelta.',
     detectSetByHand: 'Sbagliato? Ricomincia con la lingua giusta:',
@@ -101,6 +109,10 @@ export const longStrings: Record<'en' | 'it' | 'fa', Record<string, string>> = {
     keepOpen: 'Tieni aperta questa scheda durante l’esecuzione.',
   },
   fa: {
+    errNoAudio: 'از این بخش فایل صدایی خوانده نشد. «از ۰:۰۰» را امتحان کنید یا فیلم را با صدای AAC به mp4 تبدیل کنید.',
+    noSpeechIn: 'بین {a} و {b} گفتاری پیدا نشد.',
+    noSpeechDetail: '({n} تکه بررسی شد: {s} ساکت، {e} بدون متن.)',
+    noSpeechAllSilent: 'هر {n} تکه ساکت است: این بخش ممکن است موسیقی یا سکوت باشد، یا ترک صوتی آن با صداها نیست.',
     detectUnsure: 'مطمئن نیستم چه زبانی صحبت می‌شود (حدس: {g}).',
     detectUsing: 'از {l} استفاده می‌شود، همان که آخرین بار انتخاب کردید.',
     detectSetByHand: 'اشتباه است؟ با زبان درست دوباره شروع کنید:',

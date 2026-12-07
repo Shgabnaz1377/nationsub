@@ -179,7 +179,7 @@ function onDrop(e: DragEvent) { e.preventDefault(); void setFile(e.dataTransfer?
 
 function fail(e: unknown) {
   if (e instanceof AudioDecodeError) {
-    error.value = t(({ tooLong: 'errTooLong', tooLongSmall: 'errTooLongSmall', empty: 'errEmpty', bigUnsupported: 'errBig', decode: 'errDecode' } as const)[e.code])
+    error.value = t(({ tooLong: 'errTooLong', tooLongSmall: 'errTooLongSmall', empty: 'errEmpty', bigUnsupported: 'errBig', decode: 'errDecode', noAudio: 'errNoAudio' } as const)[e.code])
   } else error.value = t('errRun', { m: e instanceof Error ? e.message : String(e) })
 }
 
@@ -242,6 +242,7 @@ onBeforeUnmount(() => {
 async function go() {
   if (!file.value) return
   detected.value = null
+  lastWorkerError = ''
   Object.keys(files).forEach((k) => delete files[k])
   stage.value = 'preparing'
   phase.value = 'running'
@@ -266,7 +267,7 @@ async function go() {
     const outcome = await job.run()
     if (outcome === 'done') {
       markConfirmed()
-      if (!tracks.original.length) { phase.value = 'idle'; error.value = t('noSpeech'); return }
+      if (!tracks.original.length) { phase.value = 'idle'; error.value = noSpeechMessage(job.stats); return }
       phase.value = 'done'
     } else {
       phase.value = hasCues.value || (job.nextWindow > 0) ? 'paused' : 'idle'
@@ -280,12 +281,22 @@ async function go() {
   }
 }
 
+// "No speech" must say why. A worker error always wins over that message.
+let lastWorkerError = ''
+function noSpeechMessage(s: { read: number; silent: number; empty: number; withText: number }) {
+  if (lastWorkerError) return t('errRun', { m: lastWorkerError })
+  const where = range.value ? t('noSpeechIn', { a: formatClock(range.value.from), b: formatClock(range.value.to) }) : t('noSpeech')
+  if (s.read > 0 && s.silent === s.read) return where + ' ' + t('noSpeechAllSilent', { n: s.read })
+  return where + ' ' + t('noSpeechDetail', { n: s.read, s: s.silent, e: s.empty })
+}
+
 function onEvent(e: WorkerEvent) {
   switch (e.type) {
     case 'device': device.value = e.device; break
     case 'stage': stage.value = e.stage; break
     case 'file': files[e.file] = { loaded: e.loaded, total: e.total, done: e.done }; break
     case 'translatorFallback': notice.value = t('translatorFallback'); break
+    case 'error': lastWorkerError = e.message; break
     case 'detected': detected.value = { lang: e.lang, confident: e.confident, guess: e.guess, usedFallback: e.usedFallback }; spokenResult.value = e.lang; if (e.confident) rememberSpoken(e.lang); break
     case 'windowResult': markConfirmed(); break
   }

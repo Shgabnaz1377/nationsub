@@ -2,7 +2,7 @@ import { FALLBACK_MAX_MINUTES, SAMPLE_RATE } from './config'
 
 export class AudioDecodeError extends Error {
   constructor(
-    public code: 'decode' | 'tooLong' | 'tooLongSmall' | 'empty' | 'bigUnsupported',
+    public code: 'decode' | 'tooLong' | 'tooLongSmall' | 'empty' | 'bigUnsupported' | 'noAudio',
     message: string,
   ) {
     super(message)

@@ -324,3 +324,43 @@ describe('language fallback is passed to the speech worker', () => {
     expect(seen[0]).toMatchObject({ type: 'start', spoken: 'auto', fallbackSpoken: 'fa' })
   })
 })
+
+describe('"no speech" says why, and an unreadable file is an error', () => {
+  const silentSource = (n: number): AudioSource => ({
+    mode: 'stream',
+    duration: n * 26,
+    dispose: () => undefined,
+    async *windows(start) {
+      for (let k = start; k < n; k++) {
+        const r = keepRange(k)
+        yield { index: k, audioFrom: Math.max(0, r.from - 2), audio: new Float32Array(SAMPLE_RATE_16K * 30), keepFrom: r.from, keepTo: r.to }
+      }
+    },
+  })
+  it('counts silent pieces', async () => {
+    const f = fakeEngine()
+    const job = make(f, tracks(), {}, 5 * 26)
+    ;(job as unknown as { o: { openSource: unknown } }).o.openSource = async () => silentSource(5)
+    expect(await job.run()).toBe('done')
+    expect(job.stats).toEqual({ read: 5, silent: 5, empty: 0, withText: 0 })
+    expect(f.log.filter((l) => l.startsWith('asr-start'))).toHaveLength(0) // silence never reaches the speech model
+  })
+  it('counts pieces where the speech model returned no text', async () => {
+    const f = fakeEngine({ asrDelay: 1 })
+    f.engine.process = async (req) => ({ index: req.index, spoken: 'fa', original: [] })
+    const job = make(f, tracks(), {}, 6 * 26)
+    expect(await job.run()).toBe('done')
+    expect(job.stats.empty).toBe(6)
+    expect(job.stats.withText).toBe(0)
+  })
+  it('counts pieces with text', async () => {
+    const job = make(fakeEngine(), tracks(), {}, 4 * 26)
+    await job.run()
+    expect(job.stats).toMatchObject({ read: 4, silent: 0, empty: 0, withText: 4 })
+  })
+  it('a file that yields no audio at all is an ERROR, not "no speech"', async () => {
+    const job = make(fakeEngine(), tracks(), {}, 5 * 26)
+    ;(job as unknown as { o: { openSource: unknown } }).o.openSource = async () => ({ mode: 'stream', duration: 130, dispose: () => undefined, async *windows() { /* nothing comes out */ } })
+    await expect(job.run()).rejects.toMatchObject({ code: 'noAudio' })
+  })
+})

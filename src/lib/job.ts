@@ -6,6 +6,7 @@ import type { WindowResult, WorkerEvent } from './protocol'
 import { rangeDone, rangeWindows, type Range } from './range'
 import { resumeKey, resumeStore, type ResumeRecord } from './resumeStore'
 import { wrapText, type Cue } from './segments'
+import { AudioDecodeError } from './audio'
 import { openAudioSource, type AudioSource } from './source'
 import { joinTranslation, planTranslation } from './translatePlan'
 import { HOP_S, isSilent, windowCount } from './windows'
@@ -51,6 +52,18 @@ export interface JobOptions {
 
 export type JobOutcome = 'done' | 'cancelled'
 
+/** What happened to each piece of the film, so "no speech" can say WHY. */
+export interface JobStats {
+  /** pieces of audio read from the file */
+  read: number
+  /** skipped because the sound there is silent (or lies outside the chosen range) */
+  silent: number
+  /** sent to the speech model, which returned no text */
+  empty: number
+  /** sent to the speech model, which returned text */
+  withText: number
+}
+
 declare global {
   interface Window {
     /** mock-only numbers for the smoke test */
@@ -69,6 +82,7 @@ export class SubtitleJob {
   private asmO: CueAssembler
   private cancelled = false
   private persistChain: Promise<void> = Promise.resolve()
+  stats: JobStats = { read: 0, silent: 0, empty: 0, withText: 0 }
   private gen: AsyncGenerator<unknown> | null = null
   private source: AudioSource | null = null
   private range: Range | null
@@ -217,6 +231,7 @@ export class SubtitleJob {
     const lastWindow = Number.isFinite(to) ? last : Infinity
     if (this.nextWindow < first) this.nextWindow = first
     const startWindow = this.nextWindow
+    this.stats = { read: 0, silent: 0, empty: 0, withText: 0 }
     const startDone = rangeDone(startWindow - 1, from, to)
     const wallStart = Date.now()
     const rangeLength = Number.isFinite(to) ? to - from : null
@@ -262,10 +277,17 @@ export class SubtitleJob {
         if (queueError) throw queueError
         const keepFrom = Math.max(w.keepFrom, from)
         const keepTo = Math.min(w.keepTo, to)
-        const result: WindowResult = isSilent(w.audio) || keepTo <= keepFrom
+        this.stats.read++
+        const skip = isSilent(w.audio) || keepTo <= keepFrom
+        if (skip) this.stats.silent++
+        const result: WindowResult = skip
           ? { index: w.index, spoken: this.spoken, original: [] }
           : await engine.process({ type: 'window', index: w.index, audioFrom: w.audioFrom, audio: w.audio, keepFrom, keepTo })
         if (this.cancelled) return this.stop()
+        if (!skip) {
+          if (result.original.length) this.stats.withText++
+          else this.stats.empty++
+        }
         const added = this.applyOriginal(result)
         this.nextWindow = w.index + 1
         if (stats) {
@@ -291,6 +313,8 @@ export class SubtitleJob {
           })
       }
       if (this.cancelled) return this.stop()
+      // The audio could not be read at all (nothing came out of the file): that is an error, not "no speech".
+      if (this.stats.read === 0 && this.nextWindow <= lastWindow) throw new AudioDecodeError('noAudio', 'noAudio')
       await queue // let the translator catch up
       if (queueError) throw queueError
       if (this.cancelled) return this.stop()

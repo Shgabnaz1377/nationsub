@@ -10,6 +10,10 @@ declare global {
     __mockTranslateCalls?: number
     /** mock-only: make language auto-detection "not sure" */
     __mockUnsure?: boolean
+    /** mock-only: the speech model returns no text at all */
+    __mockEmpty?: boolean
+    /** mock-only: the worker reports an error event while carrying on */
+    __mockWorkerError?: string
   }
 }
 
@@ -37,6 +41,7 @@ export function createMockEngine(): Engine {
       await later(100, () => emit({ type: 'file', file: 'mock.onnx', loaded: 50, total: 100, done: false }))
       await later(900, () => emit({ type: 'file', file: 'mock.onnx', loaded: 100, total: 100, done: true }))
       if (req.spoken === 'auto') emit({ type: 'detected', lang: cfg.spoken, confident: !unsure, guess: 'en', usedFallback: unsure && !!req.fallbackSpoken })
+      if (window.__mockWorkerError) emit({ type: 'error', message: window.__mockWorkerError })
       emit({ type: 'ready' })
     },
     async process(req) {
@@ -50,7 +55,7 @@ export function createMockEngine(): Engine {
         for (let t = from; t + 2 <= to; t += 6) chunks.push({ text: `${prefix} ${req.index}.${Math.round(t)}`, timestamp: [t, t + 2] as [number, number] })
         return keepChunks(chunks, req.keepFrom, req.keepTo)
       }
-      return later<WindowResult>(30, () => ({ index: req.index, spoken: cfg.spoken, original: make('Hello') }))
+      return later<WindowResult>(30, () => ({ index: req.index, spoken: cfg.spoken, original: window.__mockEmpty ? [] : make('Hello') }))
     },
     startTranslator(req) {
       translatorTarget = req.target
