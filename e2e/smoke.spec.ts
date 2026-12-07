@@ -32,7 +32,7 @@ test('main flow: drop, confirm, run, edit, download, cancel, run again', async (
 
   // first run asks before downloading
   await expect(page.getByTestId('confirm')).toBeVisible()
-  await expect(page.getByTestId('confirm')).toContainText('whisper-base')
+  await expect(page.getByTestId('confirm')).toContainText('whisper-small') // auto-detect defaults to Better (no WebGPU here: the small model)
   await page.getByTestId('confirm-go').click()
 
   await expect(page.getByTestId('progress')).toBeVisible()
@@ -244,4 +244,27 @@ test('From/To: only that part is processed, progress and cue times respect it', 
   // translation ran in the second worker, alongside transcription
   expect(await page.evaluate(() => window.__nationsubStats?.maxAhead)).toBeGreaterThanOrEqual(2)
   expect(errors).toEqual([])
+})
+
+test('Quality: Better by default for Persian and auto-detect, with the hint on Better; Fast for English; a manual choice sticks', async ({ page }) => {
+  await page.goto('./')
+  const quality = page.getByTestId('quality')
+  // spoken language "Auto-detect" (the default): Better is chosen and recommended
+  await expect(page.getByTestId('spoken')).toHaveValue('auto')
+  await expect(quality).toHaveValue('better')
+  await expect(quality.locator('option[value=better]')).toContainText('recommended for Persian')
+  await expect(page.getByTestId('better-hint')).toContainText('Better is recommended for Persian')
+  // English: Fast, and no recommendation
+  await page.getByTestId('spoken').selectOption('en')
+  await expect(quality).toHaveValue('fast')
+  await expect(page.getByTestId('better-hint')).toHaveCount(0)
+  await expect(quality.locator('option[value=better]')).not.toContainText('recommended')
+  // Persian: Better again
+  await page.getByTestId('spoken').selectOption('fa')
+  await expect(quality).toHaveValue('better')
+  // once she chooses by hand, the choice is left alone
+  await quality.selectOption('fast')
+  await page.getByTestId('spoken').selectOption('en')
+  await page.getByTestId('spoken').selectOption('auto')
+  await expect(quality).toHaveValue('fast')
 })

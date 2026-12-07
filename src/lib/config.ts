@@ -7,6 +7,9 @@ export const MODEL_HOST = 'https://huggingface.co/'
 
 export type Quality = 'fast' | 'better'
 
+/** Persian (or an unknown language that may be Persian) needs the stronger model: Fast is weak there. */
+export const defaultQuality = (spoken: string): Quality => (spoken === 'auto' || spoken === 'fa' ? 'better' : 'fast')
+
 export interface DeviceCaps {
   webgpu: boolean
   /** WebGPU adapter supports half-precision shaders (needed for the large model) */
