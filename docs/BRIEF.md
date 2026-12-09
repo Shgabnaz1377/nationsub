@@ -103,7 +103,7 @@ Status at v1.3 (checked off with the evidence; the two boxes left open need a pe
 ## Working rules
 
 - Work on a branch, open a PR, merge when CI is green. One PR per meaningful step is fine.
-- Never add a server, analytics, or any network call other than the model downloads.
+- Never add a server or analytics. Network calls: none, except the model downloads and the explicit opt-in AI translation (v1.4: the user's own Gemini/Claude key, subtitle text only, after a consent box).
 - When it is live, tell Shabnaz the URL. Adding NationSub to her /projects page is done separately
   in the `shabkiyan` repo (`app/data/projects.ts` + `projects.items.nationsub` in the 4 locale files).
 
@@ -127,3 +127,13 @@ From a real Chrome test of v1.1 (WebGPU, Better): Persian transcript near-perfec
 - Range: optional From/To (mm:ss or h:mm:ss); resume and progress respect it; cue times stay relative to the whole film.
 - Keep: streaming, 4 hour cap, resume, nothing uploaded.
 - Alignment fix (real 70 min film): translation is stored ON each cue (same id and times), translated as its own unit and capped relative to the source; the English is never re-segmented, so it cannot drift from the Persian.
+
+## Version 1.4: translation that understands context
+
+From a real Chrome test of v1.3.3 (2:20 colloquial Persian TV clip, "Best translation" on): TranslateGemma q4f16 "returned no text for a test sentence" and fell back to NLLB; the English was literal and partly garbled.
+
+- TranslateGemma: q4 (fp32 maths) first, q4f16 only after it; an empty answer reports its tokens (fp16 overflow on WebGPU).
+- On-device in context: whole sentences across cues, re-split to the original timings; previous lines as context for TranslateGemma; colloquial Persian and idioms rewritten as their meaning for the on-device models; a per-film names list.
+- Opt-in AI translation with the user's own key (Gemini / Claude): batches of 40 lines with context, running summary and glossary; strict JSON validated by id; retry/split; rate limits; Whisper error fixes in the same pass; only text is sent, after a consent box in en/it/fa; key kept in the browser with *Forget key*.
+- Keep-the-tab-in-front warning (Chrome throttles background tabs) and a Web Lock while running.
+- Research and measurements: `docs/TRANSLATION.md`; fixture `tests/fixtures/fa-colloquial.json`; lab `npm run lab:translate`.

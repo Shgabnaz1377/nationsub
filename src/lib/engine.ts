@@ -2,6 +2,7 @@ import type { StartRequest, TranslatorStart, WindowRequest, WindowResult, Worker
 import { createMockEngine } from './mockEngine'
 import type { TranslatorChoice } from './config'
 import { Ladder, choiceLabel } from './translatorChain'
+import type { ContextLine } from './contextPlan'
 
 export interface Engine {
   /** Speech worker: loads Whisper; resolves when ready. */
@@ -10,8 +11,8 @@ export interface Engine {
   process(req: WindowRequest): Promise<WindowResult>
   /** Translation worker: remembers the settings; the model loads on the first translate(). */
   startTranslator(req: TranslatorStart, onEvent: (e: WorkerEvent) => void): void
-  /** Translation worker: translate short pieces (spoken language -> subtitle language). */
-  translate(spoken: string, texts: string[]): Promise<string[]>
+  /** Translation worker: translate sentences in order (spoken language -> subtitle language); `context` = the lines just before. */
+  translate(spoken: string, texts: string[], context?: ContextLine[]): Promise<string[]>
   /** Free the speech model's memory (ends the speech worker). Used when speech and translation do not fit together. */
   releaseSpeech(): void
   /** Start the translation worker afresh on the next translate() (clean memory), optionally with another plan. */
@@ -31,7 +32,7 @@ export function createEngine(): Engine {
   let ready: Deferred<void> | null = null
   const translations = new Map<number, Deferred<string[]>>()
   /** what was asked and not answered yet: re-sent to the next translator when one fails to start */
-  const asked = new Map<number, { spoken: string; texts: string[] }>()
+  const asked = new Map<number, { spoken: string; texts: string[]; context?: ContextLine[] }>()
   let ladder: Ladder | null = null
   let nextId = 1
   let cfg: { req: TranslatorStart; onEvent: (e: WorkerEvent) => void } | null = null
@@ -63,7 +64,7 @@ export function createEngine(): Engine {
         const { from, to } = lad.fail(ev.reasons?.[0] ?? ev.message)
         worker.terminate()
         if (tr === worker) tr = null
-        onEvent({ type: 'translatorFallback', reason: ev.reasons?.[0] ?? ev.message, from: choiceLabel(from), fromKind: from.kind, fromDevice: from.device, to: to ? choiceLabel(to) : null })
+        onEvent({ type: 'translatorFallback', reason: ev.reasons?.[0] ?? ev.message, from: choiceLabel(from), fromKind: from.kind, fromDevice: from.device, fromDtype: typeof from.dtype === 'string' ? from.dtype : undefined, to: to ? choiceLabel(to) : null })
         if (lad.exhausted) {
           const err = lad.error()
           translations.forEach((d) => d.reject(err))
@@ -71,7 +72,7 @@ export function createEngine(): Engine {
           asked.clear()
         } else {
           startTranslatorWorker()
-          asked.forEach((a, id) => tr?.postMessage({ type: 'translate', id, spoken: a.spoken, texts: a.texts }))
+          asked.forEach((a, id) => tr?.postMessage({ type: 'translate', id, spoken: a.spoken, texts: a.texts, context: a.context }))
         }
         return
       } else if (ev.type === 'error') failAll(ev.message)
@@ -114,15 +115,15 @@ export function createEngine(): Engine {
       cfg = { req, onEvent }
       ladder = new Ladder(req.plan)
     },
-    translate(spoken, texts) {
+    translate(spoken, texts, context) {
       return new Promise<string[]>((resolve, reject) => {
         if (ladder?.exhausted) return reject(ladder.error()) // nothing can start here: say so at once, with the reasons
         startTranslatorWorker()
         if (!tr) return reject(new Error('cancelled'))
         const id = nextId++
         translations.set(id, { resolve, reject })
-        asked.set(id, { spoken, texts })
-        tr.postMessage({ type: 'translate', id, spoken, texts })
+        asked.set(id, { spoken, texts, context })
+        tr.postMessage({ type: 'translate', id, spoken, texts, context })
       })
     },
     releaseSpeech() {

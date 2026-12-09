@@ -3,7 +3,7 @@ import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { bestTranslatorAvailable, translatorChoice, whisperChoice, type DeviceCaps, type Quality, type Translator } from '../src/lib/config'
+import { bestTranslatorAvailable, translatorPlan, whisperChoice, type DeviceCaps, type Quality, type Translator } from '../src/lib/config'
 import { MIRROR_MODELS, revisionOf } from '../src/lib/mirror'
 // @ts-expect-error plain ESM helper without types (also used by the Action scripts)
 import { MAX_ASSET_BYTES, alreadyMirrored, assetName, downloadVerified, hubUrl, pathOfAsset, releaseNotes, selectTags } from '../scripts/lib/mirror-lib.mjs'
@@ -26,8 +26,8 @@ function appRequests() {
     }
     for (const t of ['standard', 'best'] as Translator[]) {
       if (t === 'best' && !bestTranslatorAvailable(caps)) continue
-      const x = translatorChoice(t, caps)
-      out.push({ id: x.id, dtype: x.dtype, label: `${t} ${JSON.stringify(caps)}` })
+      // every candidate the app may fall back to, next to the speech model and alone
+      for (const x of [...translatorPlan(t, caps, {}, true), ...translatorPlan(t, caps, {}, false)]) out.push({ id: x.id, dtype: x.dtype, label: `${t} ${JSON.stringify(caps)}` })
     }
   }
   return out
@@ -54,7 +54,7 @@ describe('mirror manifest matches what the app requests', () => {
   })
   it('includes the external weight files of the big TranslateGemma model', () => {
     const g = MIRROR_MODELS.find((m) => m.id.includes('translategemma'))!
-    expect(g.files.map((f) => f.path)).toEqual(expect.arrayContaining(['onnx/model_q4f16.onnx_data', 'onnx/model_q4f16.onnx_data_1']))
+    expect(g.files.map((f) => f.path)).toEqual(expect.arrayContaining(['onnx/model_q4f16.onnx_data', 'onnx/model_q4f16.onnx_data_1', 'onnx/model_q4.onnx_data', 'onnx/model_q4.onnx_data_1']))
   })
   it('does not mirror files the app never requests', () => {
     // every file is used by at least one app configuration

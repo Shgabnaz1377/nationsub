@@ -1,0 +1,41 @@
+name: Translation lab (experiment)
+
+# Not part of the product: runs the REAL on-device translators (CPU, Node) over tests/fixtures/fa-colloquial.json and
+# scores them with chrF against natural reference English. Results: job summary + the uploaded docs/translation-lab/*.json.
+on:
+  workflow_dispatch:
+    inputs:
+      configs:
+        description: 'Comma-separated lab configurations (see scripts/lab/translate-lab.lab.ts)'
+        default: 'gemma-q4-v14'
+  push:
+    branches: ['lab/translate-**']
+
+permissions:
+  contents: read
+
+jobs:
+  lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lab:translate
+        env:
+          LAB: ${{ inputs.configs || 'gemma-q4-v14' }}
+      - if: always()
+        run: |
+          node -e "
+          const fs=require('fs');const d='docs/translation-lab';let s='### Translation lab\n\n| config | chrF | mean line chrF | seconds |\n|---|---|---|---|\n';
+          for(const f of fs.readdirSync(d).filter(f=>f.endsWith('.json'))){const r=JSON.parse(fs.readFileSync(d+'/'+f));s+='| '+r.config+' | '+r.chrfPooled+' | '+r.chrfMeanLine+' | '+r.seconds+' |\n'}
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,s)"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: translation-lab
+          path: docs/translation-lab

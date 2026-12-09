@@ -1,0 +1,305 @@
+{
+  "config": "gemma-q4f16-v133",
+  "about": "TranslateGemma 4B q4f16 (CPU), v1.3.3 way: line by line, no context",
+  "ranAt": "2026-12-09T11:21:58.781Z",
+  "where": "cloud container (CPU, Node, onnxruntime-node)",
+  "seconds": 256,
+  "chrfPooled": 52.2,
+  "chrfMeanLine": 39.4,
+  "lines": [
+    {
+      "id": 1,
+      "fa": "سلام خاله جون خوش اومدی بفرما تو",
+      "ref": "Hi, Auntie! Welcome, come on in.",
+      "out": "Hello Auntie, welcome! Please come in.",
+      "chrf": 44
+    },
+    {
+      "id": 2,
+      "fa": "وای چرا زحمت کشیدی اینا چیه آوردی",
+      "ref": "Oh, you shouldn't have! What's all this?",
+      "out": "Oh, why did you go to all that trouble? What is this stuff?",
+      "chrf": 28
+    },
+    {
+      "id": 3,
+      "fa": "قابل شما رو نداره ناقابله",
+      "ref": "It's nothing, really. Just a little something.",
+      "out": "I wish I could meet you, truly.",
+      "chrf": 11
+    },
+    {
+      "id": 4,
+      "fa": "دستت درد نکنه عزیزم بشین بشین",
+      "ref": "Thank you, sweetheart. Sit, sit.",
+      "out": "My dear, please sit down.",
+      "chrf": 14
+    },
+    {
+      "id": 5,
+      "fa": "نه تو رو خدا اول شما بفرمایید",
+      "ref": "No, please, you first.",
+      "out": "Please, let's start with you.",
+      "chrf": 35
+    },
+    {
+      "id": 6,
+      "fa": "تعارف نکن دیگه خونه خودته",
+      "ref": "Don't be so formal. Make yourself at home.",
+      "out": "Don't be so formal anymore, it's your home.",
+      "chrf": 53
+    },
+    {
+      "id": 7,
+      "fa": "مامان غذا رو بکشم همه گشنه‌شونه",
+      "ref": "Mom, should I serve? Everyone's starving.",
+      "out": "Mom, please cook the food, everyone's hungry.",
+      "chrf": 34
+    },
+    {
+      "id": 8,
+      "fa": "آره مادر فقط ته دیگ رو یادت نره",
+      "ref": "Yes, dear. Just don't forget the tahdig.",
+      "out": "Okay, Mom, just don't forget the *tahdig*!",
+      "chrf": 61
+    },
+    {
+      "id": 9,
+      "fa": "به به دستپختت حرف نداره خاله",
+      "ref": "Mmm! Your cooking is amazing, Auntie.",
+      "out": "Your skills are remarkable, Auntie.",
+      "chrf": 29
+    },
+    {
+      "id": 10,
+      "fa": "نوش جان بازم بکش تعارف نکن",
+      "ref": "Enjoy! Have some more, don't be shy.",
+      "out": "Let the wishes flow freely, without formalities.",
+      "chrf": 12
+    },
+    {
+      "id": 11,
+      "fa": "داداش دمت گرم خیلی آقایی",
+      "ref": "Thanks, bro. You're the best.",
+      "out": "Bro, you're awesome.",
+      "chrf": 25
+    },
+    {
+      "id": 12,
+      "fa": "بابا بیخیال کاری نکردم که",
+      "ref": "Come on, forget it. It was nothing.",
+      "out": "Dad, don't worry, I haven't done anything.\"",
+      "chrf": 21
+    },
+    {
+      "id": 13,
+      "fa": "این یارو کیه هی زنگ میزنه",
+      "ref": "Who's this guy who keeps calling?",
+      "out": "Who is this person? They keep calling.",
+      "chrf": 38
+    },
+    {
+      "id": 14,
+      "fa": "ولش کن حوصله‌شو ندارم",
+      "ref": "Forget him. I can't deal with him right now.",
+      "out": "Forget it, I don't have the energy for this.",
+      "chrf": 23
+    },
+    {
+      "id": 15,
+      "fa": "چته چرا امروز پکری",
+      "ref": "What's up with you? Why so down today?",
+      "out": "Why is Chete so grumpy today?",
+      "chrf": 22
+    },
+    {
+      "id": 16,
+      "fa": "هیچی بابا یه کم قاطی کردم",
+      "ref": "Nothing, man. I just lost it a bit.",
+      "out": "Seriously, Dad, I messed up a bit.",
+      "chrf": 16
+    },
+    {
+      "id": 17,
+      "fa": "جون من راستشو بگو",
+      "ref": "Come on, tell me the truth.",
+      "out": "Tell the truth.",
+      "chrf": 45
+    },
+    {
+      "id": 18,
+      "fa": "به خدا چیزی نیست فقط خسته‌ام",
+      "ref": "I swear it's nothing. I'm just tired.",
+      "out": "To God, it’s nothing, I’m just tired.",
+      "chrf": 51
+    },
+    {
+      "id": 19,
+      "fa": "ای بابا باز شروع کردی",
+      "ref": "Oh, come on. Not this again.",
+      "out": "Hey, you're starting again!",
+      "chrf": 18
+    },
+    {
+      "id": 20,
+      "fa": "خفه شو بابا خودت بدتری",
+      "ref": "Oh, shut up. You're worse.",
+      "out": "You're such a drama queen, you know?",
+      "chrf": 23
+    },
+    {
+      "id": 21,
+      "fa": "اگه فردا صبح زود بیای",
+      "ref": "If you come early tomorrow morning,",
+      "out": "If you could come over early tomorrow morning.",
+      "chrf": 78
+    },
+    {
+      "id": 22,
+      "fa": "میتونیم با هم بریم بازار",
+      "ref": "we can go to the bazaar together.",
+      "out": "We could go to the market together.",
+      "chrf": 49
+    },
+    {
+      "id": 23,
+      "fa": "باشه ولی اگه دیر کنی",
+      "ref": "Okay, but if you're late,",
+      "out": "Okay, but if you’re going to be late.",
+      "chrf": 65
+    },
+    {
+      "id": 24,
+      "fa": "دیگه منتظرت نمیمونم ها",
+      "ref": "I'm not waiting for you, I mean it.",
+      "out": "I'm not waiting for you anymore.",
+      "chrf": 69
+    },
+    {
+      "id": 25,
+      "fa": "خیالت راحت سر ساعت اونجام",
+      "ref": "Don't worry, I'll be there on the dot.",
+      "out": "Don't worry, I'll be there on time.",
+      "chrf": 81
+    },
+    {
+      "id": 26,
+      "fa": "عمراً تو هیچ وقت سر وقت نمیای",
+      "ref": "No way. You're never on time.",
+      "out": "You never show up on time.",
+      "chrf": 39
+    },
+    {
+      "id": 27,
+      "fa": "چه خاکی تو سرم بریزم حالا",
+      "ref": "What the hell do I do now?",
+      "out": "What am I supposed to do now?",
+      "chrf": 31
+    },
+    {
+      "id": 28,
+      "fa": "گندشو در آوردی دیگه",
+      "ref": "You really screwed it up this time.",
+      "out": "You've ruined it.",
+      "chrf": 14
+    },
+    {
+      "id": 29,
+      "fa": "به من چه تقصیر خودش بود",
+      "ref": "Not my problem. It was his own fault.",
+      "out": "It was up to him/her to deal with it.",
+      "chrf": 18
+    },
+    {
+      "id": 30,
+      "fa": "بچه پررو با من درست حرف بزن",
+      "ref": "You cheeky brat! Watch how you talk to me.",
+      "out": "Talk to me nicely, you little show-off.",
+      "chrf": 27
+    },
+    {
+      "id": 31,
+      "fa": "دیوونه شدی این چه کاری بود کردی",
+      "ref": "Are you crazy? What have you done?",
+      "out": "Are you crazy? What did you do?",
+      "chrf": 64
+    },
+    {
+      "id": 32,
+      "fa": "نگران نباش خودم درستش میکنم",
+      "ref": "Don't worry, I'll fix it myself.",
+      "out": "Don't worry, I'll take care of it.",
+      "chrf": 55
+    },
+    {
+      "id": 33,
+      "fa": "خدا بیامرزه بابامو همیشه میگفت",
+      "ref": "God rest my father's soul, he always said",
+      "out": "May God rest his soul; my father always used to say it.",
+      "chrf": 50
+    },
+    {
+      "id": 34,
+      "fa": "آدم باید رو حرفش بمونه",
+      "ref": "a man has to keep his word.",
+      "out": "He needs to stick to his word.",
+      "chrf": 38
+    },
+    {
+      "id": 35,
+      "fa": "اصلاً به تو چه مربوطه",
+      "ref": "What's it to you anyway?",
+      "out": "Seriously, what does that have to do with you?",
+      "chrf": 20
+    },
+    {
+      "id": 36,
+      "fa": "حالا هر چی بیخیالش",
+      "ref": "Whatever. Forget it.",
+      "out": "Now, let's just forget about it.",
+      "chrf": 31
+    },
+    {
+      "id": 37,
+      "fa": "مریم دلم برات تنگ شده بود بی معرفت",
+      "ref": "Maryam, I missed you! You never call.",
+      "out": "Maryam, I’ve really missed you. You know, it feels like a long time.",
+      "chrf": 46
+    },
+    {
+      "id": 38,
+      "fa": "قربونت برم منم دلم برات یه ذره شده بود",
+      "ref": "Oh, sweetheart, I missed you so much too.",
+      "out": "I missed you a little.",
+      "chrf": 29
+    },
+    {
+      "id": 39,
+      "fa": "خسته نباشی بیا یه چایی بخور",
+      "ref": "You must be tired. Come have some tea.",
+      "out": "Let's relax and have some tea.",
+      "chrf": 39
+    },
+    {
+      "id": 40,
+      "fa": "چشم هر چی شما بگید",
+      "ref": "Sure, whatever you say.",
+      "out": "Whatever you say.",
+      "chrf": 76
+    },
+    {
+      "id": 41,
+      "fa": "سرم خیلی شلوغه بعداً بهت زنگ میزنم",
+      "ref": "I'm swamped. I'll call you later.",
+      "out": "My schedule is really packed right now, but I'll call you later.",
+      "chrf": 52
+    },
+    {
+      "id": 42,
+      "fa": "علی بیا اینجا ببینم",
+      "ref": "Ali, come over here.",
+      "out": "Ali, come over here and take a look.",
+      "chrf": 81
+    }
+  ]
+}

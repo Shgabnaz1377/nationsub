@@ -19,6 +19,10 @@ import { HOP_S } from './lib/windows'
 import { resolveRange } from './lib/range'
 import type { WorkerEvent } from './lib/protocol'
 import { LEGACY_CACHE_NAME, MODEL_CACHE_NAME } from './lib/modelCache'
+import { parseNames } from './lib/onDevice'
+import { AiSubtitler } from './lib/ai/subtitler'
+import { aiClient, AI_PROVIDERS, loadAiSettings, saveAiSettings, forgetAiKey, type AiProvider } from './lib/ai/settings'
+import { checkGeminiKey } from './lib/ai/gemini'
 
 type Phase = 'idle' | 'confirm' | 'running' | 'paused' | 'done'
 
@@ -123,21 +127,56 @@ const wantsNllb = computed(() => needsNllb(spoken.value, target.value))
 // translators that failed on this computer before (out of memory) are not tried, nor re-downloaded, again
 const AVOID_KEY = 'nationsub:avoidTranslators'
 const avoid = ref<AvoidList>((() => { try { return JSON.parse(localStorage.getItem(AVOID_KEY) ?? '{}') as AvoidList } catch { return {} } })())
-function rememberFailure(kind: 'nllb' | 'gemma', device: 'webgpu' | 'wasm') {
-  if (kind === 'gemma') avoid.value = { ...avoid.value, gemma: true }
+function rememberFailure(kind: 'nllb' | 'gemma', device: 'webgpu' | 'wasm', dtype?: string, reason = '') {
+  // TranslateGemma out of memory next to the speech model is not remembered: it is tried again alone after the
+  // transcript. Only a build that answers nothing (fp16 overflow) or cannot load at all is skipped next time.
+  if (kind === 'gemma' && /bad_alloc|out of memory|memory|allocat/i.test(reason)) return
+  if (kind === 'gemma') avoid.value = { ...avoid.value, ...(dtype === 'q4' ? { gemmaQ4: true } : { gemmaQ4f16: true }) }
   else if (device === 'webgpu') avoid.value = { ...avoid.value, nllbWebgpu: true }
   try { localStorage.setItem(AVOID_KEY, JSON.stringify(avoid.value)) } catch { /* ignore */ }
 }
 const transChoiceBestMb = computed(() => translatorChoice('best', caps.value).approxMB)
 const canBest = computed(() => quality.value === 'better' && bestTranslatorAvailable(caps.value) && wantsNllb.value)
 const translator = computed<Translator>(() => (canBest.value && useBest.value ? 'best' : 'standard'))
+
+// ---- names of the film, and the opt-in AI translation (the user's own key; only subtitle TEXT is sent)
+const NAMES_KEY = 'nationsub:names'
+const namesText = ref((() => { try { return localStorage.getItem(NAMES_KEY) ?? '' } catch { return '' } })())
+watch(namesText, (v) => { try { localStorage.setItem(NAMES_KEY, v) } catch { /* ignore */ } })
+const names = computed(() => parseNames(namesText.value))
+const ai = reactive(loadAiSettings())
+watch(() => ({ ...ai }), (v) => saveAiSettings(v), { deep: true })
+const aiOn = computed(() => ai.enabled && wantsNllb.value)
+const aiProviderInfo = computed(() => AI_PROVIDERS[ai.provider])
+const aiReady = computed(() => !aiOn.value || (!!ai.key.trim() && ai.consent))
+const aiCheck = ref('')
+const aiProgress = ref('')
+function setProvider(p: AiProvider) {
+  ai.provider = p
+  ai.model = AI_PROVIDERS[p].models[0]!.id
+  aiCheck.value = ''
+}
+async function checkKey() {
+  aiCheck.value = t('aiChecking')
+  try {
+    const models = await checkGeminiKey(ai.key.trim())
+    aiCheck.value = t('aiKeyOk') + (models.length ? ` (${models.length} models)` : '')
+  } catch (e) { aiCheck.value = e instanceof Error ? e.message : String(e) }
+}
+function forgetKey() {
+  forgetAiKey()
+  ai.key = ''
+  aiCheck.value = ''
+  notice.value = t('aiForgotten')
+}
+const runTranslator = computed<Translator | 'ai'>(() => (aiOn.value ? 'ai' : translator.value))
 // with the speech model loaded the small CPU translator goes first; alone (after the speech model is released) the faster one
 const transPlan = computed(() => translatorPlan(translator.value, caps.value, avoid.value, true))
 const transPlanAlone = computed(() => translatorPlan(translator.value, caps.value, avoid.value, false))
 const transChoice = computed(() => transPlan.value[0]!)
 const modelList = computed(() => {
   const list = [{ name: choice.value.id, mb: choice.value.approxMB }]
-  if (wantsNllb.value) list.push({ name: transChoice.value.id, mb: transChoice.value.approxMB })
+  if (wantsNllb.value && !aiOn.value) list.push({ name: transChoice.value.id, mb: transChoice.value.approxMB })
   return list
 })
 const rangeResult = computed(() => resolveRange(rangeFrom.value, rangeTo.value, probe.value?.duration ?? null))
@@ -221,11 +260,11 @@ function fail(e: unknown) {
 }
 
 // ---- resume lookup
-watch([file, probe, target, quality, translator, range, phase], async () => {
+watch([file, probe, target, quality, runTranslator, range, phase], async () => {
   saved.value = null
   const d = probe.value?.duration
   if (!file.value || !d || !rangeResult.value.ok || (phase.value !== 'idle' && phase.value !== 'confirm')) return
-  const rec = await resumeStore.get(resumeKey({ name: file.value.name, size: file.value.size, duration: d, target: target.value, quality: quality.value, translator: translator.value, range: range.value }))
+  const rec = await resumeStore.get(resumeKey({ name: file.value.name, size: file.value.size, duration: d, target: target.value, quality: quality.value, translator: runTranslator.value, range: range.value }))
   if (rec && (rec.original.length || rec.nextWindow > 0)) saved.value = rec
 })
 const savedTime = computed(() => (saved.value ? formatClock(Math.min(saved.value.duration, saved.value.nextWindow * HOP_S)) : ''))
@@ -235,6 +274,7 @@ let pendingResume: ResumeRecord | null = null
 async function begin(fresh: boolean) {
   if (!file.value) return
   error.value = ''; notice.value = ''
+  if (!aiReady.value) { error.value = ai.key.trim() ? t('aiNeedConsent') : t('aiNeedKey'); return }
   if (fresh) {
     if (saved.value) void resumeStore.delete(saved.value.key)
     pendingResume = null
@@ -259,8 +299,26 @@ async function acquireWakeLock() {
     wakeLock = (await nav.wakeLock?.request('screen')) ?? null
   } catch { /* not supported or refused: fine */ }
 }
-function releaseWakeLock() { void wakeLock?.release().catch(() => undefined); wakeLock = null }
-function onVisible() { if (phase.value === 'running' && document.visibilityState === 'visible' && !wakeLock) void acquireWakeLock() }
+// A Web Lock held during a run: Chrome does not freeze or discard a background tab that holds one.
+// (It does NOT stop Chrome from slowing a hidden tab down; only keeping the tab in front does that.)
+let webLockRelease: (() => void) | null = null
+function acquireWebLock() {
+  try {
+    const locks = (navigator as unknown as { locks?: { request(n: string, cb: () => Promise<void>): Promise<void> } }).locks
+    if (!locks || webLockRelease) return
+    void locks.request('nationsub-run', () => new Promise<void>((resolve) => { webLockRelease = resolve })).catch(() => undefined)
+  } catch { /* not supported: fine */ }
+}
+function releaseWakeLock() {
+  void wakeLock?.release().catch(() => undefined); wakeLock = null
+  webLockRelease?.(); webLockRelease = null
+}
+const wasHidden = ref(false)
+function onVisible() {
+  if (phase.value !== 'running') return
+  if (document.visibilityState === 'hidden') { wasHidden.value = true; return }
+  if (!wakeLock) void acquireWakeLock()
+}
 function beforeUnload(e: BeforeUnloadEvent) {
   if (phase.value !== 'running') return
   e.preventDefault()
@@ -284,11 +342,26 @@ async function go() {
   Object.keys(files).forEach((k) => delete files[k])
   stage.value = 'preparing'
   phase.value = 'running'
+  wasHidden.value = false
+  aiProgress.value = ''
   void acquireWakeLock()
+  acquireWebLock()
   if (!job || pendingResume) {
     job = new SubtitleJob({
-      file: file.value, target: target.value, spoken: spoken.value, fallbackSpoken: lastSpoken(), quality: quality.value, translator: translator.value, translatorPlan: transPlan.value, translatorPlanAlone: transPlanAlone.value, onDefer: () => { notice.value = t('translatorDeferred') }, range: range.value, engine, tracks,
+      file: file.value, target: target.value, spoken: spoken.value, fallbackSpoken: lastSpoken(), quality: quality.value, translator: runTranslator.value, translatorPlan: transPlan.value, translatorPlanAlone: transPlanAlone.value, onDefer: () => { notice.value = t('translatorDeferred') }, range: range.value, engine, tracks,
       resume: pendingResume, onProgress: (p) => { progress.value = p; if (job) spokenResult.value = job.spoken }, onEvent,
+      names: names.value,
+      ai: aiOn.value
+        ? new AiSubtitler(aiClient(ai.provider, ai.key.trim(), ai.model), {
+            from: spoken.value === 'auto' ? (lastSpoken() ?? 'fa') : spoken.value,
+            to: target.value,
+            names: names.value.map((n) => ({ source: n.from, target: n.to })),
+            notes: ai.notes,
+            onWait: (ms) => { aiProgress.value = t('aiWaiting', { s: Math.round(ms / 1000) }) },
+          })
+        : null,
+      onAiStopped: (m) => { notice.value = t('aiStopped', { m }) },
+      onAiProgress: (n) => { aiProgress.value = t('aiProgress', { n, p: aiProviderInfo.value.name }) },
     })
     if (pendingResume) {
       spokenResult.value = pendingResume.spoken
@@ -305,6 +378,7 @@ async function go() {
     const outcome = await job.run()
     if (outcome === 'done') {
       markConfirmed()
+      if (job.aiFailedLines) notice.value = t('aiFailedLines', { n: job.aiFailedLines })
       if (!tracks.original.length) { phase.value = 'idle'; error.value = noSpeechMessage(job.stats); return }
       phase.value = 'done'
     } else {
@@ -334,7 +408,7 @@ function onEvent(e: WorkerEvent) {
     case 'stage': stage.value = e.stage; break
     case 'file': files[e.file] = { loaded: e.loaded, total: e.total, done: e.done }; break
     case 'translatorFallback':
-      rememberFailure(e.fromKind, e.fromDevice)
+      rememberFailure(e.fromKind, e.fromDevice, e.fromDtype, e.reason)
       notice.value = e.to ? t('translatorFellBack', { from: e.from, to: e.to, why: e.reason.slice(0, 160) }) : t('translatorFallback')
       break
     case 'error': lastWorkerError = e.message; break
@@ -486,7 +560,51 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
           <small class="hint" data-test="webgpu-tip">{{ t('webgpuTip') }}</small>
         </details>
 
-        <label v-if="canBest" class="check" data-test="best-translation">
+        <fieldset v-if="wantsNllb" class="ai" data-test="ai">
+          <label class="check">
+            <input v-model="ai.enabled" type="checkbox" data-test="ai-toggle" />
+            <span>{{ t('aiToggle') }}<small class="hint"> {{ t('aiToggleHint') }}</small></span>
+          </label>
+          <template v-if="ai.enabled">
+            <div class="consent" data-test="ai-consent" role="note">
+              <strong>{{ t('aiConsentTitle') }}</strong>
+              <p>{{ t('aiConsentBody', { p: aiProviderInfo.name }) }}</p>
+              <label class="check"><input v-model="ai.consent" type="checkbox" data-test="ai-consent-box" /><span>{{ t('aiConsentAgree') }}</span></label>
+            </div>
+            <div class="controls">
+              <label>{{ t('aiProvider') }}
+                <select :value="ai.provider" data-test="ai-provider" @change="setProvider(($event.target as HTMLSelectElement).value as 'gemini' | 'claude')">
+                  <option v-for="(p, id) in AI_PROVIDERS" :key="id" :value="id">{{ p.name }}</option>
+                </select>
+              </label>
+              <label>{{ t('aiModel') }}
+                <select v-model="ai.model" data-test="ai-model">
+                  <option v-for="m in aiProviderInfo.models" :key="m.id" :value="m.id">{{ m.id }} · {{ m.note }}</option>
+                </select>
+              </label>
+            </div>
+            <label class="block">{{ t('aiKey') }}
+              <input v-model="ai.key" type="password" autocomplete="off" spellcheck="false" dir="ltr" data-test="ai-key" />
+            </label>
+            <small class="hint"><a :href="aiProviderInfo.keyUrl" target="_blank" rel="noopener">{{ ai.provider === 'gemini' ? t('aiKeyHintGemini') : t('aiKeyHintClaude') }}</a></small>
+            <div class="actions">
+              <button v-if="ai.provider === 'gemini'" class="ghost" data-test="ai-check" :disabled="!ai.key.trim()" @click="checkKey">{{ t('aiCheck') }}</button>
+              <button class="ghost" data-test="ai-forget" :disabled="!ai.key" @click="forgetKey">{{ t('aiForget') }}</button>
+            </div>
+            <small v-if="aiCheck" class="hint" data-test="ai-check-result">{{ aiCheck }}</small>
+            <label class="block">{{ t('aiNotes') }}
+              <input v-model="ai.notes" type="text" :placeholder="t('aiNotesPlaceholder')" data-test="ai-notes" />
+            </label>
+          </template>
+        </fieldset>
+
+        <details v-if="wantsNllb" class="names" data-test="names">
+          <summary class="hint">{{ t('namesTitle') }}</summary>
+          <textarea v-model="namesText" rows="3" dir="auto" data-test="names-text" :placeholder="'علی = Ali'" />
+          <small class="hint">{{ t('namesHint') }}</small>
+        </details>
+
+        <label v-if="canBest && !aiOn" class="check" data-test="best-translation">
           <input v-model="useBest" type="checkbox" data-test="best-translation-box" />
           <span>{{ t('bestTranslation', { mb: transChoiceBestMb }) }}<small class="hint"> {{ t('bestTranslationHint') }}</small></span>
         </label>
@@ -518,7 +636,8 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
             <ul>
               <li v-for="m in modelList" :key="m.name"><code>{{ m.name }}</code> · ~{{ m.mb }} MB</li>
             </ul>
-            <p v-if="wantsNllb" class="hint">{{ t('confirmNllb') }}</p>
+            <p v-if="wantsNllb && !aiOn" class="hint">{{ t('confirmNllb') }}</p>
+            <p v-if="aiOn" class="hint" data-test="ai-no-download">{{ t('aiNoDownload') }}</p>
             <p><strong>{{ t('confirmTotal', { n: totalMb }) }}</strong></p>
           </template>
           <p v-if="estimateText" data-test="estimate">{{ estimateText }}</p>
@@ -544,6 +663,9 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
               <button class="ghost cancel" data-test="cancel" @click="cancel">{{ t('cancel') }}</button>
             </div>
             <p v-if="device" class="hint extra">{{ t('device', { d: t(device) }) }} · {{ t('keepOpen') }}</p>
+            <p class="hint" data-test="keep-front">{{ t('keepFront') }}</p>
+            <p v-if="wasHidden" class="notice warn" role="status" data-test="was-hidden">{{ t('wasHidden') }}</p>
+            <p v-if="aiOn && aiProgress" class="hint" data-test="ai-progress">{{ aiProgress }}</p>
             <p v-if="detected && detected.confident" class="hint" data-test="detected">{{ t('detected', { l: spokenName }) }}</p>
             <div v-if="unsure" class="unsure" role="alert" data-test="detect-unsure">
               <p>

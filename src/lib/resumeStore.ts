@@ -26,7 +26,8 @@ export interface KeyParts {
   target: string
   quality: Quality
   /** only part of the key when it differs from the default, so v1.1 saves stay valid */
-  translator?: Translator
+  /** 'ai' = the opt-in AI translation (its lines differ from the on-device ones, so it is saved apart) */
+  translator?: Translator | 'ai'
   range?: { from: number; to: number } | null
 }
 

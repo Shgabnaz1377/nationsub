@@ -1,5 +1,6 @@
 import type { Quality, TranslatorChoice } from './config'
 import type { RawChunk } from './segments'
+import type { ContextLine } from './contextPlan'
 
 export type Stage = 'loading' | 'listening' | 'translating'
 
@@ -44,8 +45,10 @@ export interface TranslateRequest {
   id: number
   /** spoken language code */
   spoken: string
-  /** short pieces (sentences), already glossary-processed */
+  /** whole sentences (names already in their subtitle spelling), in order */
   texts: string[]
+  /** the lines just before the first text (source + translation), for translators that read context */
+  context?: ContextLine[]
 }
 
 export type TranslatorRequest = TranslatorStart | TranslateRequest
@@ -61,5 +64,5 @@ export type WorkerEvent =
   | { type: 'detected'; lang: string; confident: boolean; guess: string; usedFallback: boolean }
   | ({ type: 'windowResult' } & WindowResult)
   | { type: 'translated'; id: number; texts: string[] }
-  | { type: 'translatorFallback'; reason: string; from: string; fromKind: 'nllb' | 'gemma'; fromDevice: 'webgpu' | 'wasm'; to: string | null }
+  | { type: 'translatorFallback'; reason: string; from: string; fromKind: 'nllb' | 'gemma'; fromDevice: 'webgpu' | 'wasm'; fromDtype?: string; to: string | null }
   | { type: 'error'; message: string; /** set when no translator could be started */ code?: 'translatorUnavailable' | 'translatorLoadFailed'; reasons?: string[] }

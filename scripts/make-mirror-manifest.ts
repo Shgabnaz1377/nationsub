@@ -8,7 +8,7 @@
  */
 import { createHash } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
-import { bestTranslatorAvailable, translatorChoice, whisperChoice, type DeviceCaps, type Quality, type Translator } from '../src/lib/config.ts'
+import { bestTranslatorAvailable, translatorPlan, whisperChoice, type DeviceCaps, type Quality, type Translator } from '../src/lib/config.ts'
 
 const HF = 'https://huggingface.co'
 /** file name suffix per dtype: the same table transformers.js uses to build the file name */
@@ -29,8 +29,9 @@ for (const caps of CAPS) {
   }
   for (const t of ['standard', 'best'] as Translator[]) {
     if (t === 'best' && !bestTranslatorAvailable(caps)) continue
-    const x = translatorChoice(t, caps)
-    uses.push({ id: x.id, dtype: x.dtype, device: x.device, label: `${t} translation on ${c}` })
+    // every candidate the app may fall back to, next to the speech model and alone
+    for (const x of [...translatorPlan(t, caps, {}, true), ...translatorPlan(t, caps, {}, false)])
+      uses.push({ id: x.id, dtype: x.dtype, device: x.device, label: `${t} translation on ${c}` })
   }
 }
 

@@ -1,6 +1,7 @@
 import { ref, computed } from 'vue'
 import { matchBrowserLanguage } from './lib/languages'
 import { longStrings } from './i18n.long'
+import { aiStrings } from './i18n.ai'
 
 type Dict = Record<string, string>
 
@@ -161,9 +162,9 @@ const fa: Dict = {
 }
 
 export const UI_STRINGS: Record<string, Dict> = {
-  en: { ...en, ...longStrings.en },
-  it: { ...it, ...longStrings.it },
-  fa: { ...fa, ...longStrings.fa },
+  en: { ...en, ...longStrings.en, ...aiStrings.en },
+  it: { ...it, ...longStrings.it, ...aiStrings.it },
+  fa: { ...fa, ...longStrings.fa, ...aiStrings.fa },
 }
 
 const STORAGE_KEY = 'nationsub:ui'
