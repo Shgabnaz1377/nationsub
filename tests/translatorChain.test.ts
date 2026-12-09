@@ -6,6 +6,7 @@ import type { WorkerEvent } from '../src/lib/protocol'
 
 const GPU: DeviceCaps = { webgpu: true, f16: true }
 const NO_GPU: DeviceCaps = { webgpu: false, f16: false }
+const lbl = (c: { kind: string; device: string; dtype: string | Record<string, string> }) => `${c.kind}/${c.device}/${typeof c.dtype === 'string' ? c.dtype : c.dtype.encoder_model}`
 const BAD_ALLOC = "Can't create a session. ERROR_CODE: 6, ERROR_MESSAGE: std::bad_alloc"
 
 describe('translator plan', () => {
@@ -14,20 +15,26 @@ describe('translator plan', () => {
     expect(p.map((c) => `${c.kind}/${c.device}`)).toEqual(['nllb/wasm'])
     expect(p[0]!.dtype).toBe('q8') // the same string v1.1 passed to pipeline()
   })
-  it('Best next to the speech model: Gemma, then the CPU one (never the bigger WebGPU NLLB)', () => {
-    expect(translatorPlan('best', GPU, {}, true).map((c) => `${c.kind}/${c.device}`)).toEqual(['gemma/webgpu', 'nllb/wasm'])
+  it('Best next to the speech model: TranslateGemma q4 (fp32 maths), then q4f16, then the CPU NLLB (never the bigger WebGPU NLLB)', () => {
+    expect(translatorPlan('best', GPU, {}, true).map(lbl)).toEqual(['gemma/webgpu/q4', 'gemma/webgpu/q4f16', 'nllb/wasm/q8'])
   })
   it('alone (speech model released): NLLB 4-bit on WebGPU first, then the CPU one', () => {
     expect(translatorPlan('standard', GPU).map((c) => `${c.kind}/${c.device}`)).toEqual(['nllb/webgpu', 'nllb/wasm'])
-    expect(translatorPlan('best', GPU).map((c) => `${c.kind}/${c.device}`)).toEqual(['gemma/webgpu', 'nllb/webgpu', 'nllb/wasm'])
+    expect(translatorPlan('best', GPU).map(lbl)).toEqual(['gemma/webgpu/q4', 'gemma/webgpu/q4f16', 'nllb/webgpu/q4f16', 'nllb/wasm/q8'])
+  })
+  it('TranslateGemma q4 needs WebGPU but no fp16 shaders; q4f16 only with them', () => {
+    expect(translatorPlan('best', { webgpu: true, f16: false }, {}, true).map(lbl)).toEqual(['gemma/webgpu/q4', 'nllb/wasm/q8'])
+  })
+  it('a v1.3 "TranslateGemma failed" memory only skips the q4f16 build (the one that answered nothing)', () => {
+    expect(translatorPlan('best', GPU, { gemma: true }, true).map(lbl)).toEqual(['gemma/webgpu/q4', 'nllb/wasm/q8'])
   })
   it('without WebGPU there is only the WASM one, whatever is asked', () => {
     expect(translatorPlan('standard', NO_GPU).map((c) => c.device)).toEqual(['wasm'])
     expect(translatorPlan('best', NO_GPU).map((c) => c.device)).toEqual(['wasm'])
   })
   it('skips what failed before (remembered), but the WASM one is always last and always there', () => {
-    expect(translatorPlan('best', GPU, { gemma: true }).map((c) => `${c.kind}/${c.device}`)).toEqual(['nllb/webgpu', 'nllb/wasm'])
-    expect(translatorPlan('best', GPU, { gemma: true, nllbWebgpu: true }).map((c) => `${c.kind}/${c.device}`)).toEqual(['nllb/wasm'])
+    expect(translatorPlan('best', GPU, { gemmaQ4: true, gemmaQ4f16: true }).map((c) => `${c.kind}/${c.device}`)).toEqual(['nllb/webgpu', 'nllb/wasm'])
+    expect(translatorPlan('best', GPU, { gemmaQ4: true, gemma: true, nllbWebgpu: true }).map((c) => `${c.kind}/${c.device}`)).toEqual(['nllb/wasm'])
     expect(translatorChoice('standard', GPU, { nllbWebgpu: true }).device).toBe('wasm')
   })
   it('lists sizes the dialog can show', () => {
@@ -42,12 +49,13 @@ describe('Ladder: one candidate at a time, the real reasons kept', () => {
     expect(l.current?.kind).toBe('gemma')
     expect(l.fail(BAD_ALLOC).to?.device).toBe('webgpu')
     l.fail(BAD_ALLOC)
+    l.fail(BAD_ALLOC)
     expect(l.exhausted).toBe(false)
     expect(l.fail(BAD_ALLOC).to).toBeNull()
     expect(l.exhausted).toBe(true)
     const err = l.error()
     expect(err).toBeInstanceOf(TranslatorUnavailableError)
-    expect(err.reasons).toHaveLength(3)
+    expect(err.reasons).toHaveLength(4)
     expect(err.message).toContain('std::bad_alloc')
   })
 })

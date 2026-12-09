@@ -413,6 +413,7 @@
           "sha256": "5e85514635b80a62b64c9982810bfdfbdd482be9a59ed12c25ded2bf3aabddaf",
           "asset": "chat_template.jinja",
           "usedBy": [
+            "best translation on webgpu",
             "best translation on webgpu+fp16"
           ]
         },
@@ -422,6 +423,7 @@
           "sha256": "47c790c9167f1e47af7d643663b8eee844c29a8dfd89710b53aaa533d876d723",
           "asset": "config.json",
           "usedBy": [
+            "best translation on webgpu",
             "best translation on webgpu+fp16"
           ]
         },
@@ -431,6 +433,37 @@
           "sha256": "0c3b39f63a158ad99851855d492a00c298fae927c4addd0b4e8e7256f4c014a8",
           "asset": "generation_config.json",
           "usedBy": [
+            "best translation on webgpu",
+            "best translation on webgpu+fp16"
+          ]
+        },
+        {
+          "path": "onnx/model_q4.onnx",
+          "size": 456583,
+          "sha256": "d462f3873811b7bfd2812cb5c1f458dceab0654ead760c638ec19a26693d1603",
+          "asset": "onnx__model_q4.onnx",
+          "usedBy": [
+            "best translation on webgpu",
+            "best translation on webgpu+fp16"
+          ]
+        },
+        {
+          "path": "onnx/model_q4.onnx_data",
+          "size": 2097115648,
+          "sha256": "4d7d53fbfa170d0f7c1aa6f0137b0d19cd0a191815af1f0b38c6ff2b40359b60",
+          "asset": "onnx__model_q4.onnx_data",
+          "usedBy": [
+            "best translation on webgpu",
+            "best translation on webgpu+fp16"
+          ]
+        },
+        {
+          "path": "onnx/model_q4.onnx_data_1",
+          "size": 993976320,
+          "sha256": "be42fdf8a7b388bdd463836aceb36101f025d3c4f69f50eb909825cee7d824a0",
+          "asset": "onnx__model_q4.onnx_data_1",
+          "usedBy": [
+            "best translation on webgpu",
             "best translation on webgpu+fp16"
           ]
         },
@@ -462,25 +495,27 @@
           ]
         },
         {
-          "path": "tokenizer_config.json",
-          "size": 20771,
-          "sha256": "12dc84a6949bdbd5736568bf57fa2f9f321c47d9e16a481461f69a9262c75d24",
-          "asset": "tokenizer_config.json",
-          "usedBy": [
-            "best translation on webgpu+fp16"
-          ]
-        },
-        {
           "path": "tokenizer.json",
           "size": 20323013,
           "sha256": "55da1312bdf1d7d8fe8d9d1b3eed04086261149e6034e0ac3f8c633b67f5aac8",
           "asset": "tokenizer.json",
           "usedBy": [
+            "best translation on webgpu",
+            "best translation on webgpu+fp16"
+          ]
+        },
+        {
+          "path": "tokenizer_config.json",
+          "size": 20771,
+          "sha256": "12dc84a6949bdbd5736568bf57fa2f9f321c47d9e16a481461f69a9262c75d24",
+          "asset": "tokenizer_config.json",
+          "usedBy": [
+            "best translation on webgpu",
             "best translation on webgpu+fp16"
           ]
         }
       ],
-      "totalBytes": 2735358138
+      "totalBytes": 5826906689
     }
   ]
 }

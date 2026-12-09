@@ -46,7 +46,16 @@ export function whisperChoice(quality: Quality, caps: DeviceCaps): WhisperChoice
 }
 
 export const NLLB_MODEL = { id: 'Xenova/nllb-200-distilled-600M', approxMB: 895 }
-export const GEMMA_MODEL = { id: 'onnx-community/translategemma-text-4b-it-ONNX', approxMB: 2715 }
+/**
+ * TranslateGemma 4B. Two builds of the same model:
+ *  - q4:    4-bit weights, full-precision (fp32) maths. What Hugging Face's own TranslateGemma WebGPU demo uses.
+ *           Needs no fp16 shaders. Tried first.
+ *  - q4f16: 4-bit weights, half-precision maths. Smaller, but Gemma 3's activations overflow fp16 on many GPUs:
+ *           the answer is NaN, every token is <pad>, and it decodes to "" (the v1.3 "returned no text for a test
+ *           sentence", onnxruntime#26732, transformers#36822). Only tried after q4, and only kept if the test
+ *           sentence comes back with text.
+ */
+export const GEMMA_MODEL = { id: 'onnx-community/translategemma-text-4b-it-ONNX', approxMB: 2968, approxMBf16: 2715 }
 
 export type Translator = 'standard' | 'best'
 
@@ -59,23 +68,26 @@ export interface TranslatorChoice {
   approxMB: number
 }
 
-/** The "best translation" model needs WebGPU with fp16 shaders and a strong GPU. */
-export const bestTranslatorAvailable = (caps: DeviceCaps) => caps.webgpu && caps.f16
+/** The "best translation" model (TranslateGemma q4, fp32 maths) needs WebGPU; fp16 shaders are not required. */
+export const bestTranslatorAvailable = (caps: DeviceCaps) => caps.webgpu
 
-/**
- * standard: NLLB-200 distilled 600M, on WebGPU (4-bit, fp16 activations) when possible, else int8 on WASM.
- * best:     TranslateGemma 4B (4-bit, fp16) on WebGPU. There is no transformers.js-compatible
- *           quantized NLLB 1.3B/3.3B on the Hub, so this is the strongest model that works.
- */
 /** What failed on this computer before (remembered, so a heavy model is not tried and re-downloaded on every run). */
 export interface AvoidList {
   /** the WebGPU NLLB (4-bit) could not start (out of memory) */
   nllbWebgpu?: boolean
-  /** TranslateGemma could not start */
+  /** TranslateGemma q4 (fp32 maths) could not start */
+  gemmaQ4?: boolean
+  /** TranslateGemma q4f16 could not start (or answered nothing: fp16 overflow) */
+  gemmaQ4f16?: boolean
+  /** v1.3 name: only the q4f16 build existed then, so it means gemmaQ4f16 */
   gemma?: boolean
 }
 
 /**
+ * standard: NLLB-200 distilled 600M, on WebGPU (4-bit, fp16 activations) when possible, else int8 on WASM.
+ * best:     TranslateGemma 4B on WebGPU (q4, then q4f16), then NLLB. There is no transformers.js-compatible
+ *           quantized NLLB 1.3B/3.3B on the Hub, so this is the strongest model that works.
+ *
  * What to try, in order. `withSpeech`: the speech model is still loaded (translation overlaps transcription), so
  * memory is tight: NLLB int8 on the CPU (the setup that has always worked next to Whisper) comes first, and the
  * bigger WebGPU one is not tried at all. Alone (after the speech model was released) the faster WebGPU one goes first.
@@ -83,12 +95,14 @@ export interface AvoidList {
 export function translatorPlan(translator: Translator, caps: DeviceCaps, avoid: AvoidList = {}, withSpeech = false): TranslatorChoice[] {
   const plan: TranslatorChoice[] = []
   const nllbWasm: TranslatorChoice = { kind: 'nllb', id: NLLB_MODEL.id, dtype: 'q8', device: 'wasm', approxMB: NLLB_MODEL.approxMB } // exactly the v1.1 setup
-  if (translator === 'best' && bestTranslatorAvailable(caps) && !avoid.gemma)
-    plan.push({ kind: 'gemma', id: GEMMA_MODEL.id, dtype: 'q4f16', device: 'webgpu', approxMB: GEMMA_MODEL.approxMB })
+  if (translator === 'best' && bestTranslatorAvailable(caps)) {
+    if (!avoid.gemmaQ4) plan.push({ kind: 'gemma', id: GEMMA_MODEL.id, dtype: 'q4', device: 'webgpu', approxMB: GEMMA_MODEL.approxMB })
+    if (caps.f16 && !avoid.gemmaQ4f16 && !avoid.gemma) plan.push({ kind: 'gemma', id: GEMMA_MODEL.id, dtype: 'q4f16', device: 'webgpu', approxMB: GEMMA_MODEL.approxMBf16 })
+  }
   if (withSpeech) {
     plan.push(nllbWasm)
   } else {
-    if (bestTranslatorAvailable(caps) && !avoid.nllbWebgpu)
+    if (caps.webgpu && caps.f16 && !avoid.nllbWebgpu)
       plan.push({ kind: 'nllb', id: NLLB_MODEL.id, dtype: { encoder_model: 'q4f16', decoder_model_merged: 'q4f16' }, device: 'webgpu', approxMB: 1254 })
     plan.push(nllbWasm)
   }
