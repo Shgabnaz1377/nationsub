@@ -20,9 +20,10 @@ import { resolveRange } from './lib/range'
 import type { WorkerEvent } from './lib/protocol'
 import { LEGACY_CACHE_NAME, MODEL_CACHE_NAME } from './lib/modelCache'
 import { parseNames } from './lib/onDevice'
-import { AiSubtitler } from './lib/ai/subtitler'
-import { aiClient, AI_PROVIDERS, loadAiSettings, saveAiSettings, forgetAiKey, type AiProvider } from './lib/ai/settings'
-import { checkGeminiKey } from './lib/ai/gemini'
+import { AiFatal, AiSubtitler, estimateRequests, packBatches, type AiStatus } from './lib/ai/subtitler'
+import { aiClients, AI_PROVIDERS, loadAiSettings, saveAiSettings, forgetAiKey, geminiAvailable, type AiProvider } from './lib/ai/settings'
+import { checkGeminiKey, DEFAULT_GEMINI_MODEL, GEMINI_LIMITS } from './lib/ai/gemini'
+import { CLAUDE_LIMITS, DEFAULT_CLAUDE_MODEL } from './lib/ai/claude'
 
 type Phase = 'idle' | 'confirm' | 'running' | 'paused' | 'done'
 
@@ -151,6 +152,16 @@ const aiProviderInfo = computed(() => AI_PROVIDERS[ai.provider])
 const aiReady = computed(() => !aiOn.value || (!!ai.key.trim() && ai.consent))
 const aiCheck = ref('')
 const aiProgress = ref('')
+const aiModelInUse = ref('')
+/** models the key may use (from "Check key"): offered in the model box */
+const aiKeyModels = ref<string[]>([])
+const aiModelOptions = computed(() => {
+  const list = aiProviderInfo.value.models.map((m) => ({ id: m.id, note: m.note }))
+  if (ai.provider === 'gemini') for (const id of aiKeyModels.value) if (!list.some((m) => m.id === id) && /flash|pro/.test(id)) list.push({ id, note: '' })
+  return list
+})
+const aiModelId = () => ai.model.trim() || (ai.provider === 'claude' ? DEFAULT_CLAUDE_MODEL : DEFAULT_GEMINI_MODEL)
+const aiLimits = computed(() => (ai.provider === 'claude' ? CLAUDE_LIMITS : GEMINI_LIMITS))
 function setProvider(p: AiProvider) {
   ai.provider = p
   ai.model = AI_PROVIDERS[p].models[0]!.id
@@ -160,8 +171,49 @@ async function checkKey() {
   aiCheck.value = t('aiChecking')
   try {
     const models = await checkGeminiKey(ai.key.trim())
+    aiKeyModels.value = models
     aiCheck.value = t('aiKeyOk') + (models.length ? ` (${models.length} models)` : '')
-  } catch (e) { aiCheck.value = e instanceof Error ? e.message : String(e) }
+  } catch (e) { aiCheck.value = e instanceof AiFatal ? aiStopText(e) : e instanceof Error ? e.message : String(e) }
+}
+/** "About N requests" before the film is transcribed: ~14 subtitle lines a minute of film. */
+const aiEstimate = computed(() => {
+  const min = rangeLength.value / 60
+  if (!min) return ''
+  const lines = Math.round(min * 14)
+  const n = estimateRequests(lines, aiLimits.value)
+  return t('aiEstimate', { n, lines, p: aiProviderInfo.value.name }) + (ai.provider === 'gemini' ? ' ' + t('aiEstimateFree') : '')
+})
+/** What the AI is doing, in plain words. */
+function aiStatusText(s: AiStatus): string {
+  const sec = (ms: number) => Math.max(1, Math.round(ms / 1000))
+  switch (s.type) {
+    case 'sending': aiModelInUse.value = s.model; return t('aiSending', { a: s.first, b: s.last, m: s.model, n: s.request, of: s.of })
+    case 'busy': return t(s.status ? 'aiBusy' : 'aiBusyNet', { m: s.model, c: s.status, s: sec(s.waitMs), n: s.attempt, of: s.of })
+    case 'switch': aiModelInUse.value = s.to; return t(s.status === 404 ? 'aiSwitchMissing' : 'aiSwitch', { a: s.from, b: s.to })
+    case 'rateLimit': return t('aiMinute', { m: s.model, s: sec(s.waitMs) })
+    case 'pacing': return t('aiPacing', { s: sec(s.waitMs) })
+  }
+}
+/** Why the AI stopped, in plain words, with the provider's own message after it. */
+function aiStopText(e: AiFatal): string {
+  const key = ({ daily: 'aiStopDaily', busy: 'aiStopBusy', auth: 'aiStopAuth', model: 'aiStopModel', quota: 'aiStopQuota', other: 'aiStopOther' } as const)[e.kind]
+  return t(key, { m: e.model || aiModelId() }) + ' ' + t('aiDetails', { d: e.message.slice(0, 240) })
+}
+/** The AI subtitler for a run: the chosen model first, then (Gemini) the fallbacks the key can use. */
+async function makeSubtitler(from: string): Promise<AiSubtitler> {
+  const key = ai.key.trim()
+  const available = ai.provider === 'gemini' ? (aiKeyModels.value.length ? aiKeyModels.value : await geminiAvailable(key)) : []
+  if (available.length) aiKeyModels.value = available
+  const mock = !!import.meta.env.VITE_MOCK_WORKER
+  return new AiSubtitler(aiClients(ai.provider, key, aiModelId(), available), {
+    from,
+    to: target.value,
+    names: names.value.map((n) => ({ source: n.from, target: n.to })),
+    notes: ai.notes,
+    onStatus: (st) => { aiProgress.value = aiStatusText(st) },
+    // the smoke test does not wait real seconds
+    ...(mock ? { busyRetryMs: [30, 30, 30], sleep: (ms: number) => new Promise<void>((r) => setTimeout(r, Math.min(ms, 30))) } : {}),
+  })
 }
 function forgetKey() {
   forgetAiKey()
@@ -320,7 +372,7 @@ function onVisible() {
   if (!wakeLock) void acquireWakeLock()
 }
 function beforeUnload(e: BeforeUnloadEvent) {
-  if (phase.value !== 'running') return
+  if (phase.value !== 'running' && !againRunning.value) return
   e.preventDefault()
   e.returnValue = ''
 }
@@ -351,17 +403,9 @@ async function go() {
       file: file.value, target: target.value, spoken: spoken.value, fallbackSpoken: lastSpoken(), quality: quality.value, translator: runTranslator.value, translatorPlan: transPlan.value, translatorPlanAlone: transPlanAlone.value, onDefer: () => { notice.value = t('translatorDeferred') }, range: range.value, engine, tracks,
       resume: pendingResume, onProgress: (p) => { progress.value = p; if (job) spokenResult.value = job.spoken }, onEvent,
       names: names.value,
-      ai: aiOn.value
-        ? new AiSubtitler(aiClient(ai.provider, ai.key.trim(), ai.model), {
-            from: spoken.value === 'auto' ? (lastSpoken() ?? 'fa') : spoken.value,
-            to: target.value,
-            names: names.value.map((n) => ({ source: n.from, target: n.to })),
-            notes: ai.notes,
-            onWait: (ms) => { aiProgress.value = t('aiWaiting', { s: Math.round(ms / 1000) }) },
-          })
-        : null,
-      onAiStopped: (m) => { notice.value = t('aiStopped', { m }) },
-      onAiProgress: (n) => { aiProgress.value = t('aiProgress', { n, p: aiProviderInfo.value.name }) },
+      ai: aiOn.value ? await makeSubtitler(spoken.value === 'auto' ? (lastSpoken() ?? 'fa') : spoken.value) : null,
+      onAiStopped: (e) => { notice.value = t('aiStopped', { m: aiStopText(e) }) },
+      onAiProgress: (n) => { aiProgress.value = t('aiProgress', { n, p: aiModelInUse.value || aiProviderInfo.value.name }) },
     })
     if (pendingResume) {
       spokenResult.value = pendingResume.spoken
@@ -428,6 +472,53 @@ let shownTranslated = false
 watch(hasTranslation, (v) => { if (v && !shownTranslated) { shownTranslated = true; view.value = 'translated' } if (!v) shownTranslated = false })
 
 function cancel() { job?.cancel() }
+
+// ---- "Translate again with AI": on the transcript that exists, without running Whisper again
+const againOpen = ref(false)
+const againRunning = ref(false)
+const againOnlyMissing = ref(true)
+const againStatus = ref('')
+const canAiAgain = computed(() => (phase.value === 'done' || phase.value === 'paused') && !!tracks.original.length && spokenResult.value !== target.value)
+const againMissing = computed(() => tracks.original.filter((c) => c.text.trim() && !c.translation).length)
+const againLines = computed(() => tracks.original.filter((c) => c.text.trim() && (!againOnlyMissing.value || !c.translation)))
+const againEstimate = computed(() => {
+  const n = packBatches(againLines.value.map((c) => ({ id: c.id, text: c.text })), aiLimits.value).length
+  return t('aiEstimateExact', { n, lines: againLines.value.length, p: aiProviderInfo.value.name }) + (ai.provider === 'gemini' ? ' ' + t('aiEstimateFree') : '')
+})
+function openAgain() {
+  againOpen.value = !againOpen.value
+  againOnlyMissing.value = againMissing.value > 0
+  againStatus.value = ''
+}
+async function runAgain() {
+  if (!job || againRunning.value) return
+  error.value = ''
+  if (!ai.key.trim()) { error.value = t('aiNeedKey'); return }
+  if (!ai.consent) { error.value = t('aiNeedConsent'); return }
+  if (!againLines.value.length) { againStatus.value = t('aiAgainNothing'); return }
+  againRunning.value = true
+  aiModelInUse.value = ''
+  againStatus.value = ''
+  aiProgress.value = ''
+  void acquireWakeLock()
+  try {
+    const sub = await makeSubtitler(spokenResult.value)
+    const stopped = await job.translateWithAi(sub, againOnlyMissing.value, (done, total) => { againStatus.value = t('aiAgainProgress', { a: done, b: total, m: aiModelInUse.value || sub.model }) })
+    if (stopped) notice.value = t('aiStopped', { m: aiStopText(stopped) })
+    else if (!sub.cancelled) {
+      notice.value = t('aiAgainDone', { n: tracks.original.filter((c) => c.translation).length, m: sub.model }) + (sub.failedLines ? ' ' + t('aiFailedLines', { n: sub.failedLines }) : '')
+      againOpen.value = false
+    }
+    if (hasTranslation.value) view.value = 'translated'
+  } catch (e) {
+    fail(e)
+  } finally {
+    againRunning.value = false
+    aiProgress.value = ''
+    releaseWakeLock()
+  }
+}
+function stopAgain() { job?.stopAi() }
 
 // "Not sure which language" -> one tap: stop, forget the wrong start, run again with that language
 let runPromise: Promise<void> = Promise.resolve()
@@ -578,11 +669,13 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
                 </select>
               </label>
               <label>{{ t('aiModel') }}
-                <select v-model="ai.model" data-test="ai-model">
-                  <option v-for="m in aiProviderInfo.models" :key="m.id" :value="m.id">{{ m.id }} · {{ m.note }}</option>
-                </select>
+                <input v-model="ai.model" type="text" list="ai-models" autocomplete="off" spellcheck="false" dir="ltr" data-test="ai-model" />
               </label>
             </div>
+            <datalist id="ai-models">
+              <option v-for="m in aiModelOptions" :key="m.id" :value="m.id">{{ m.note }}</option>
+            </datalist>
+            <small class="hint">{{ t('aiModelHint') }}</small>
             <label class="block">{{ t('aiKey') }}
               <input v-model="ai.key" type="password" autocomplete="off" spellcheck="false" dir="ltr" data-test="ai-key" />
             </label>
@@ -595,6 +688,7 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
             <label class="block">{{ t('aiNotes') }}
               <input v-model="ai.notes" type="text" :placeholder="t('aiNotesPlaceholder')" data-test="ai-notes" />
             </label>
+            <small v-if="aiEstimate" class="hint" data-test="ai-estimate">{{ aiEstimate }}</small>
           </template>
         </fieldset>
 
@@ -638,6 +732,7 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
             </ul>
             <p v-if="wantsNllb && !aiOn" class="hint">{{ t('confirmNllb') }}</p>
             <p v-if="aiOn" class="hint" data-test="ai-no-download">{{ t('aiNoDownload') }}</p>
+            <p v-if="aiOn && aiEstimate" class="hint" data-test="confirm-ai-estimate">{{ aiEstimate }}</p>
             <p><strong>{{ t('confirmTotal', { n: totalMb }) }}</strong></p>
           </template>
           <p v-if="estimateText" data-test="estimate">{{ estimateText }}</p>
@@ -666,6 +761,7 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
             <p class="hint" data-test="keep-front">{{ t('keepFront') }}</p>
             <p v-if="wasHidden" class="notice warn" role="status" data-test="was-hidden">{{ t('wasHidden') }}</p>
             <p v-if="aiOn && aiProgress" class="hint" data-test="ai-progress">{{ aiProgress }}</p>
+            <p v-if="aiOn && aiModelInUse" class="hint" data-test="ai-model-in-use">{{ t('aiModelInUse', { m: aiModelInUse }) }}</p>
             <p v-if="detected && detected.confident" class="hint" data-test="detected">{{ t('detected', { l: spokenName }) }}</p>
             <div v-if="unsure" class="unsure" role="alert" data-test="detect-unsure">
               <p>
@@ -719,6 +815,38 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
             <button v-if="phase === 'done'" class="ghost wide" data-test="new-file" @click="phase = 'idle'">{{ t('newFile') }}</button>
           </div>
           <p v-if="phase !== 'done'" class="hint">{{ t('partialNote') }}</p>
+          <div v-if="canAiAgain" class="again" data-test="ai-again-box">
+            <button class="ghost wide" data-test="ai-again" :disabled="againRunning" @click="openAgain">🤖 {{ t('aiAgain') }}<template v-if="againMissing"> · {{ t('aiAgainMissingShort', { n: againMissing }) }}</template></button>
+            <div v-if="againOpen || againRunning" class="card again-panel" data-test="ai-again-panel">
+              <p class="hint">{{ t('aiAgainTitle') }}</p>
+              <div class="controls">
+                <label>{{ t('aiProvider') }}
+                  <select :value="ai.provider" :disabled="againRunning" data-test="ai-again-provider" @change="setProvider(($event.target as HTMLSelectElement).value as 'gemini' | 'claude')">
+                    <option v-for="(p, id) in AI_PROVIDERS" :key="id" :value="id">{{ p.name }}</option>
+                  </select>
+                </label>
+                <label>{{ t('aiModel') }}
+                  <input v-model="ai.model" type="text" list="ai-models-again" autocomplete="off" spellcheck="false" dir="ltr" :disabled="againRunning" data-test="ai-again-model" />
+                </label>
+              </div>
+              <datalist id="ai-models-again">
+                <option v-for="m in aiModelOptions" :key="m.id" :value="m.id">{{ m.note }}</option>
+              </datalist>
+              <label class="block">{{ t('aiKey') }}
+                <input v-model="ai.key" type="password" autocomplete="off" spellcheck="false" dir="ltr" :disabled="againRunning" data-test="ai-again-key" />
+              </label>
+              <label v-if="!ai.consent" class="check"><input v-model="ai.consent" type="checkbox" data-test="ai-again-consent" /><span>{{ t('aiConsentAgree') }}</span></label>
+              <label class="check"><input v-model="againOnlyMissing" type="radio" :value="true" :disabled="againRunning" data-test="ai-again-missing" /><span>{{ t('aiAgainMissing', { n: againMissing }) }}</span></label>
+              <label class="check"><input v-model="againOnlyMissing" type="radio" :value="false" :disabled="againRunning" data-test="ai-again-all" /><span>{{ t('aiAgainAll', { n: tracks.original.filter((c) => c.text.trim()).length }) }}</span></label>
+              <small class="hint" data-test="ai-again-estimate">{{ againEstimate }}</small>
+              <p v-if="againRunning && aiProgress" class="hint" data-test="ai-again-progress">{{ aiProgress }}</p>
+              <p v-if="againStatus" class="hint" data-test="ai-again-status">{{ againStatus }}</p>
+              <div class="actions">
+                <button v-if="!againRunning" class="primary" data-test="ai-again-start" @click="runAgain">{{ t('aiAgainStart') }}</button>
+                <button v-else class="ghost" data-test="ai-again-stop" @click="stopAgain">{{ t('aiAgainStop') }}</button>
+              </div>
+            </div>
+          </div>
           <div class="editor">
             <p class="hint">{{ t('editHint') }}</p>
             <div class="rows" data-test="rows">

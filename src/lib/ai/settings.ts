@@ -3,8 +3,8 @@
  * anywhere except to the provider the user picked, and can be removed with "Forget key".
  */
 import { ClaudeClient, CLAUDE_MODELS, DEFAULT_CLAUDE_MODEL } from './claude'
-import { DEFAULT_GEMINI_MODEL, GEMINI_MODELS, GeminiClient } from './gemini'
-import type { LlmClient } from './subtitler'
+import { checkGeminiKey, DEFAULT_GEMINI_MODEL, geminiModelChain, GEMINI_MODELS, GeminiClient } from './gemini'
+import { AiBusy, AiFatal, AiRateLimited, type LlmClient } from './subtitler'
 
 export type AiProvider = 'gemini' | 'claude'
 
@@ -64,30 +64,59 @@ export function forgetAiKey() {
   }
 }
 
-/** The provider client; under the smoke-test build a fake one that never touches the network. */
-export function aiClient(provider: AiProvider, key: string, model: string): LlmClient {
-  if (import.meta.env.VITE_MOCK_WORKER) return mockClient(provider)
-  return provider === 'claude' ? new ClaudeClient(key, model) : new GeminiClient(key, model)
+/**
+ * The provider clients to use, in order: the chosen model first, then (Gemini) the fallbacks for when Google stays
+ * overloaded. Under the smoke-test build, fake clients that never touch the network.
+ */
+export function aiClients(provider: AiProvider, key: string, model: string, available: string[] = []): LlmClient[] {
+  if (import.meta.env.VITE_MOCK_WORKER) return mockClients(provider, model)
+  if (provider === 'claude') return [new ClaudeClient(key, model)]
+  return geminiModelChain(model, available).map((m) => new GeminiClient(key, m))
+}
+
+/** The models this Gemini key may use (only the key is sent; no subtitle text). Empty when it cannot be asked. */
+export async function geminiAvailable(key: string): Promise<string[]> {
+  if (import.meta.env.VITE_MOCK_WORKER) return []
+  try {
+    return await Promise.race([checkGeminiKey(key), new Promise<string[]>((r) => setTimeout(() => r([]), 10_000))])
+  } catch {
+    return []
+  }
 }
 
 declare global {
   interface Window {
     /** mock-only: the requests the fake AI received (text only) */
     __mockAiRequests?: string[]
+    /** mock-only: which model answered each request */
+    __mockAiModels?: string[]
+    /**
+     * mock-only: make the fake AI fail like the real one, e.g. { 'gemini-flash-latest': 503 } (always busy) or
+     * { 'gemini-flash-latest': 'daily' } (daily limit), or { '*': 'daily' }
+     */
+    __mockAiFail?: Record<string, number | 'daily' | 'minute' | 'auth'>
   }
 }
 
-/** Fake AI for the Playwright smoke test: answers every id with "AI: <text>". */
-function mockClient(provider: AiProvider): LlmClient {
-  return {
-    label: `mock ${provider}`,
+/** Fake AI for the Playwright tests: answers every id with "AI: <text>", or fails as window.__mockAiFail says. */
+function mockClients(provider: AiProvider, model: string): LlmClient[] {
+  const chain = provider === 'gemini' ? geminiModelChain(model) : [model]
+  return chain.map((m) => ({
+    label: `mock ${provider} (${m})`,
+    model: m,
     async complete({ user }) {
-      ;(window.__mockAiRequests ??= []).push(user)
       await new Promise((r) => setTimeout(r, 60))
+      const fail = window.__mockAiFail?.[m] ?? window.__mockAiFail?.['*']
+      if (typeof fail === 'number') throw new AiBusy(`mock ${m}: HTTP ${fail}, servers busy`, fail)
+      if (fail === 'daily') throw new AiFatal(`mock ${m}: HTTP 429, daily limit`, 'daily', m)
+      if (fail === 'minute') throw new AiRateLimited(`mock ${m}: HTTP 429`, 5000)
+      if (fail === 'auth') throw new AiFatal(`mock ${m}: HTTP 400, the API key is not valid`, 'auth', m)
+      ;(window.__mockAiRequests ??= []).push(user)
+      ;(window.__mockAiModels ??= []).push(m)
       const at = user.indexOf('\n', user.indexOf('Translate these')) + 1
       const json = user.slice(at).split('\n')[0]!
       const lines = JSON.parse(json) as Array<{ id: number; text: string }>
-      return JSON.stringify({ lines: lines.map((l) => ({ id: l.id, text: `AI: ${l.text}`, fixed: '' })), summary: 'A test film.', names: [] })
+      return JSON.stringify({ lines: lines.map((l) => ({ id: l.id, text: `AI${m === model ? '' : ` (${m})`}: ${l.text}`, fixed: '' })), summary: 'A test film.', names: [] })
     },
-  }
+  }))
 }

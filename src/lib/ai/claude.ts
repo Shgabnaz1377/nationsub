@@ -4,7 +4,7 @@
  */
 import type Anthropic from '@anthropic-ai/sdk'
 import { RESPONSE_JSON_SCHEMA } from './prompt'
-import { AiBadAnswer, AiFatal, AiRateLimited, type LlmClient } from './subtitler'
+import { AiBadAnswer, AiBusy, AiFatal, AiRateLimited, type LlmClient } from './subtitler'
 
 export const CLAUDE_MODELS = [
   { id: 'claude-opus-5-5', note: 'best quality (about $4 / $20 per million tokens in / out)' },
@@ -16,8 +16,12 @@ export const DEFAULT_CLAUDE_MODEL = 'claude-opus-5-5'
 /** Models that take the server-side refusal fallback (a declined batch is re-run on a fallback model in the same call). */
 const FALLBACK_MODELS = new Set(['claude-opus-5-5', 'claude-sonnet-5-5'])
 
+/** Smaller batches than Gemini: the answer must fit in max_tokens (16000) without streaming. */
+export const CLAUDE_LIMITS = { maxLines: 150, maxTokens: 10_000 }
+
 export class ClaudeClient implements LlmClient {
   readonly label: string
+  readonly limits = CLAUDE_LIMITS
   private client: Promise<Anthropic>
   constructor(
     key: string,
@@ -53,15 +57,15 @@ export class ClaudeClient implements LlmClient {
       if (signal?.aborted) throw new Error('cancelled', { cause: e })
       if (e instanceof A.RateLimitError) {
         const after = Number(e.headers?.get?.('retry-after'))
-        throw new AiRateLimited(`Claude: too many requests (${e.message})`, Number.isFinite(after) && after > 0 ? after * 1000 : 20_000)
+        throw new AiRateLimited(`Claude ${this.model}: HTTP 429, too many requests (${e.message})`, Number.isFinite(after) && after > 0 ? after * 1000 : 20_000)
       }
-      if (e instanceof A.AuthenticationError || e instanceof A.PermissionDeniedError) throw new AiFatal(`Claude: the key was refused (${e.message}).`, 'auth')
-      if (e instanceof A.NotFoundError) throw new AiFatal(`Claude: no model with this id (${e.message}).`, 'model')
-      if (e instanceof A.InternalServerError || e instanceof A.APIConnectionError) throw new AiRateLimited(`Claude: ${e.message}`, 10_000)
+      if (e instanceof A.AuthenticationError || e instanceof A.PermissionDeniedError) throw new AiFatal(`Claude ${this.model}: the key was refused (${e.message})`, 'auth', this.model)
+      if (e instanceof A.NotFoundError) throw new AiFatal(`Claude ${this.model}: no model with this id (${e.message})`, 'model', this.model)
+      if (e instanceof A.APIConnectionError) throw new AiBusy(`Claude ${this.model}: network error (${e.message})`, 0)
       if (e instanceof A.APIError) {
-        if (e.status === 529) throw new AiRateLimited(`Claude: overloaded (${e.message})`, 15_000)
-        if (e.status === 402 || /credit balance/i.test(e.message)) throw new AiFatal(`Claude: ${e.message}`, 'quota')
-        throw new AiFatal(`Claude: ${e.message}`, 'other')
+        if (typeof e.status === 'number' && e.status >= 500) throw new AiBusy(`Claude ${this.model}: HTTP ${e.status}, servers busy (${e.message})`, e.status)
+        if (e.status === 402 || /credit balance/i.test(e.message)) throw new AiFatal(`Claude ${this.model}: ${e.message}`, 'quota', this.model)
+        throw new AiFatal(`Claude ${this.model}: ${e.message}`, 'other', this.model)
       }
       throw e
     }

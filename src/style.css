@@ -160,3 +160,8 @@ footer { display: grid; justify-items: center; gap: 0; } .ver { color: var(--mut
 .unsure { border: 2px solid var(--warn); border-radius: 12px; padding: 10px 12px; display: grid; gap: 6px; background: var(--card); }
 .unsure p { margin: 0; }
 .ai .check small.hint { display: block; }
+.again { display: grid; gap: 8px; margin: 8px 0; }
+.again > button { min-height: 44px; }
+.again-panel { display: grid; gap: 8px; padding: 12px; }
+.again-panel .controls label, .again-panel .block { min-width: 0; }
+.again-panel input[type="text"], .again-panel input[type="password"] { width: 100%; }
