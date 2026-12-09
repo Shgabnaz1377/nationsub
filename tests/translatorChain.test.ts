@@ -15,18 +15,20 @@ describe('translator plan', () => {
     expect(p.map((c) => `${c.kind}/${c.device}`)).toEqual(['nllb/wasm'])
     expect(p[0]!.dtype).toBe('q8') // the same string v1.1 passed to pipeline()
   })
-  it('Best next to the speech model: TranslateGemma q4 (fp32 maths), then q4f16, then the CPU NLLB (never the bigger WebGPU NLLB)', () => {
-    expect(translatorPlan('best', GPU, {}, true).map(lbl)).toEqual(['gemma/webgpu/q4', 'gemma/webgpu/q4f16', 'nllb/wasm/q8'])
+  it('Best next to the speech model: TranslateGemma only, q4 (fp32 maths) then q4f16; if neither fits, the job translates after the transcript', () => {
+    expect(translatorPlan('best', GPU, {}, true).map(lbl)).toEqual(['gemma/webgpu/q4', 'gemma/webgpu/q4f16'])
   })
   it('alone (speech model released): NLLB 4-bit on WebGPU first, then the CPU one', () => {
     expect(translatorPlan('standard', GPU).map((c) => `${c.kind}/${c.device}`)).toEqual(['nllb/webgpu', 'nllb/wasm'])
     expect(translatorPlan('best', GPU).map(lbl)).toEqual(['gemma/webgpu/q4', 'gemma/webgpu/q4f16', 'nllb/webgpu/q4f16', 'nllb/wasm/q8'])
   })
   it('TranslateGemma q4 needs WebGPU but no fp16 shaders; q4f16 only with them', () => {
-    expect(translatorPlan('best', { webgpu: true, f16: false }, {}, true).map(lbl)).toEqual(['gemma/webgpu/q4', 'nllb/wasm/q8'])
+    expect(translatorPlan('best', { webgpu: true, f16: false }, {}, true).map(lbl)).toEqual(['gemma/webgpu/q4'])
   })
   it('a v1.3 "TranslateGemma failed" memory only skips the q4f16 build (the one that answered nothing)', () => {
-    expect(translatorPlan('best', GPU, { gemma: true }, true).map(lbl)).toEqual(['gemma/webgpu/q4', 'nllb/wasm/q8'])
+    expect(translatorPlan('best', GPU, { gemma: true }, true).map(lbl)).toEqual(['gemma/webgpu/q4'])
+    // both builds known bad: the CPU NLLB, as with Standard
+    expect(translatorPlan('best', GPU, { gemmaQ4: true, gemma: true }, true).map(lbl)).toEqual(['nllb/wasm/q8'])
   })
   it('without WebGPU there is only the WASM one, whatever is asked', () => {
     expect(translatorPlan('standard', NO_GPU).map((c) => c.device)).toEqual(['wasm'])

@@ -127,7 +127,10 @@ const wantsNllb = computed(() => needsNllb(spoken.value, target.value))
 // translators that failed on this computer before (out of memory) are not tried, nor re-downloaded, again
 const AVOID_KEY = 'nationsub:avoidTranslators'
 const avoid = ref<AvoidList>((() => { try { return JSON.parse(localStorage.getItem(AVOID_KEY) ?? '{}') as AvoidList } catch { return {} } })())
-function rememberFailure(kind: 'nllb' | 'gemma', device: 'webgpu' | 'wasm', dtype?: string) {
+function rememberFailure(kind: 'nllb' | 'gemma', device: 'webgpu' | 'wasm', dtype?: string, reason = '') {
+  // TranslateGemma out of memory next to the speech model is not remembered: it is tried again alone after the
+  // transcript. Only a build that answers nothing (fp16 overflow) or cannot load at all is skipped next time.
+  if (kind === 'gemma' && /bad_alloc|out of memory|memory|allocat/i.test(reason)) return
   if (kind === 'gemma') avoid.value = { ...avoid.value, ...(dtype === 'q4' ? { gemmaQ4: true } : { gemmaQ4f16: true }) }
   else if (device === 'webgpu') avoid.value = { ...avoid.value, nllbWebgpu: true }
   try { localStorage.setItem(AVOID_KEY, JSON.stringify(avoid.value)) } catch { /* ignore */ }
@@ -345,7 +348,7 @@ async function go() {
   acquireWebLock()
   if (!job || pendingResume) {
     job = new SubtitleJob({
-      file: file.value, target: target.value, spoken: spoken.value, fallbackSpoken: lastSpoken(), quality: quality.value, translator: translator.value, translatorPlan: transPlan.value, translatorPlanAlone: transPlanAlone.value, onDefer: () => { notice.value = t('translatorDeferred') }, range: range.value, engine, tracks,
+      file: file.value, target: target.value, spoken: spoken.value, fallbackSpoken: lastSpoken(), quality: quality.value, translator: runTranslator.value, translatorPlan: transPlan.value, translatorPlanAlone: transPlanAlone.value, onDefer: () => { notice.value = t('translatorDeferred') }, range: range.value, engine, tracks,
       resume: pendingResume, onProgress: (p) => { progress.value = p; if (job) spokenResult.value = job.spoken }, onEvent,
       names: names.value,
       ai: aiOn.value
@@ -405,7 +408,7 @@ function onEvent(e: WorkerEvent) {
     case 'stage': stage.value = e.stage; break
     case 'file': files[e.file] = { loaded: e.loaded, total: e.total, done: e.done }; break
     case 'translatorFallback':
-      rememberFailure(e.fromKind, e.fromDevice, e.fromDtype)
+      rememberFailure(e.fromKind, e.fromDevice, e.fromDtype, e.reason)
       notice.value = e.to ? t('translatorFellBack', { from: e.from, to: e.to, why: e.reason.slice(0, 160) }) : t('translatorFallback')
       break
     case 'error': lastWorkerError = e.message; break

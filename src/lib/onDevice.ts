@@ -94,6 +94,9 @@ export function cleanGemmaOutput(s: string): string {
   t = t.split(/\n\s*\n/)[0]!.trim()
   t = t.replace(/^(?:English|Italian|Persian|Translation)\s*(?:translation)?\s*:\s*/i, '')
   if (/^["“«].*["”»]$/.test(t)) t = t.slice(1, -1).trim()
+  t = t.replace(/\*{1,2}([^*]+)\*{1,2}/g, '$1') // markdown emphasis (*tahdig*)
+  // a lone quote mark at either end, with no partner inside
+  if ((t.match(/["“”]/g) ?? []).length === 1) t = t.replace(/^["“”]\s*|\s*["“”]$/g, '')
   return t.replace(/\s*\n\s*/g, ' ')
 }
 

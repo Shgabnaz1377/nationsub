@@ -10,7 +10,7 @@ import { chrf } from '../scripts/lib/chrf'
 interface Line { id: number; fa: string; en: string; continues?: boolean }
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/fa-colloquial.json', import.meta.url), 'utf8')) as { names: Record<string, string>; scenes: Array<{ lines: Line[] }> }
 const lines = fixture.scenes.flatMap((s) => s.lines)
-const asCues = (ls: Line[], gap = (l: Line) => (l.continues ? 0.2 : 0.8)): PlanCue[] => {
+const asCues = (ls: Line[], gap: (l: Line) => number = (l) => (l.continues ? 0.2 : 0.8)): PlanCue[] => {
   let t = 0
   return ls.map((l) => {
     const c = { id: l.id, start: t, end: t + 2.4, text: l.fa }
@@ -133,6 +133,9 @@ describe('TranslateGemma prompt', () => {
   it('tidies the answer', () => {
     expect(cleanGemmaOutput('"Hello there."<end_of_turn>')).toBe('Hello there.')
     expect(cleanGemmaOutput('Translation: Hi.\n\nNote: casual')).toBe('Hi.')
+    expect(cleanGemmaOutput('Just don\'t forget the *tahdig*!')).toBe("Just don't forget the tahdig!")
+    expect(cleanGemmaOutput('I haven\'t done anything."')).toBe("I haven't done anything.")
+    expect(cleanGemmaOutput('He said "go" now')).toBe('He said "go" now')
   })
   it('explains an empty answer: only <pad> = fp16 overflow on the GPU', () => {
     expect(explainEmpty([0, 0, 0, 0], '<pad><pad><pad><pad>')).toMatch(/half-precision \(fp16\)/)

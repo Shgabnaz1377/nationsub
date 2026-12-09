@@ -89,8 +89,8 @@ export interface AvoidList {
  *           quantized NLLB 1.3B/3.3B on the Hub, so this is the strongest model that works.
  *
  * What to try, in order. `withSpeech`: the speech model is still loaded (translation overlaps transcription), so
- * memory is tight: NLLB int8 on the CPU (the setup that has always worked next to Whisper) comes first, and the
- * bigger WebGPU one is not tried at all. Alone (after the speech model was released) the faster WebGPU one goes first.
+ * memory is tight: standard = NLLB int8 on the CPU only (the setup that has always worked next to Whisper); best =
+ * TranslateGemma only (if it does not fit, the job translates after the transcript, alone). Alone (after the speech model was released) the faster WebGPU one goes first.
  */
 export function translatorPlan(translator: Translator, caps: DeviceCaps, avoid: AvoidList = {}, withSpeech = false): TranslatorChoice[] {
   const plan: TranslatorChoice[] = []
@@ -100,6 +100,10 @@ export function translatorPlan(translator: Translator, caps: DeviceCaps, avoid: 
     if (caps.f16 && !avoid.gemmaQ4f16 && !avoid.gemma) plan.push({ kind: 'gemma', id: GEMMA_MODEL.id, dtype: 'q4f16', device: 'webgpu', approxMB: GEMMA_MODEL.approxMBf16 })
   }
   if (withSpeech) {
+    // Best next to the speech model: only TranslateGemma. If it does not fit beside Whisper, translation waits until
+    // the transcript is done and the speech model is released, then TranslateGemma runs alone (the "alone" plan),
+    // instead of quietly using NLLB for the whole film.
+    if (plan.length) return plan
     plan.push(nllbWasm)
   } else {
     if (caps.webgpu && caps.f16 && !avoid.nllbWebgpu)

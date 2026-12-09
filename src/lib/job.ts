@@ -42,7 +42,8 @@ export interface JobOptions {
   target: string
   spoken: string
   quality: Quality
-  translator?: Translator
+  /** which translator (part of the resume key); 'ai' = the opt-in AI translation */
+  translator?: Translator | 'ai'
   /** translators to try in order (default: the WASM one only) */
   translatorPlan?: TranslatorChoice[]
   /** the plan to use when the translator has the memory to itself (after the speech model was released) */
