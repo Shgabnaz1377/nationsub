@@ -95,7 +95,7 @@ Papers, abstracts only:
 |---|---|---|
 | NLLB-200 600M int8 (the WASM translator) | **yes** | Node + onnxruntime CPU, the app's own code (`src/lib/translators.ts`, `cueTranslate.ts`), models from the repo's GitHub Releases mirror (the Hugging Face CDN is blocked in this cloud) |
 | TranslateGemma 4B **q4f16** | **yes, on CPU only** | same; CPU maths does not overflow like the GPU, so this measures translation quality, not the WebGPU bug |
-| TranslateGemma 4B **q4** (what the browser now tries first) | not here | its files are not in the mirror yet and the HF CDN is blocked; the *Translation lab* workflow (`.github/workflows/translate-lab.yml`) runs it on a GitHub runner |
+| TranslateGemma 4B **q4** (what the browser now tries first) | **yes, on a GitHub runner (CPU)** | its files are not in the mirror yet and the HF CDN is blocked here, so the *Translation lab* workflow ran it ([run 48294405785](https://github.com/Shgabnaz1377/nationsub/actions/runs/48294405785)); `docs/translation-lab/gemma-q4-v14.json` was rebuilt from that job's log (the artifact host is blocked here) |
 | Anything on **WebGPU** | **no** | the cloud has only a software GPU without fp16; Shabnaz's laptop must confirm that q4 starts and returns text |
 | **AI translation** (Gemini / Claude) | **no real calls** | no keys in the cloud (on purpose). Unit tests and a Playwright test use a fake provider: batching, context, summary, glossary, id validation, retry/split, rate limits, "only text is sent". They prove the plumbing, **not the translation quality** |
 
@@ -110,6 +110,7 @@ The fixture was written for this work: family talk, ta'arof, slang, idioms, mild
 | `gemma-q4f16-v133` | TranslateGemma 4B q4f16 (CPU), v1.3.3 way: line by line, no context | **52.2** | 39.4 | 256 s |
 | `gemma-q4f16-ctx-raw` | TranslateGemma 4B q4f16 (CPU), v1.4 context (3 previous lines) + names, colloquial Persian as it is | **50.5** | 37.3 | 587 s |
 | `gemma-q4f16-v14` | TranslateGemma 4B q4f16 (CPU), v1.4: context + names + idioms rewritten as their meaning | **52.3** | 40.2 | 510 s |
+| `gemma-q4-v14` | TranslateGemma 4B **q4** (fp32 maths, the build the browser now tries first), CPU on a GitHub runner, v1.4, with the output tidy-up | **52.7** | 40.6 | 562 s |
 
 chrF scores character overlap with the reference (0–100). It rewards literal wording and punishes a correct paraphrase. **Lines with the wrong meaning** were counted by hand: a line counts when a viewer would understand something different from the Persian. This is my reading, not blind, one reviewer:
 
@@ -119,6 +120,7 @@ chrF scores character overlap with the reference (0–100). It rewards literal w
 | `nllb-v14` | **11** |
 | `gemma-q4f16-v133` (TranslateGemma, line by line) | **9** |
 | `gemma-q4f16-v14` (TranslateGemma with context + idioms) | **4** |
+| `gemma-q4-v14` (same, q4 build) | **4** (the same lines: 7, 10, 20, 26) |
 
 Reading both together:
 - **v1.4 on-device is clearly better than v1.3.3.** NLLB went from 23 to 11 wrong lines (chrF 52.0 → 55.5). TranslateGemma with context and idioms went from 9 to 4.
