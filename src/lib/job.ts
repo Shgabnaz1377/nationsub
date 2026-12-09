@@ -12,7 +12,7 @@ import { openAudioSource, type AudioSource } from './source'
 import { translateCueBatch } from './cueTranslate'
 import type { ContextLine } from './contextPlan'
 import type { NameEntry } from './onDevice'
-import { AI_BATCH, AiFatal, AiRateLimited, type AiSubtitler } from './ai/subtitler'
+import { AiFatal, lineCost, type AiState, type AiSubtitler } from './ai/subtitler'
 import { HOP_S, isSilent, windowCount } from './windows'
 
 export interface Tracks {
@@ -57,11 +57,12 @@ export interface JobOptions {
   names?: NameEntry[]
   /**
    * Opt-in AI translation with the user's own key: replaces the on-device translator. Only the transcript TEXT is
-   * sent. Batches of AI_BATCH lines are translated while the speech model keeps listening.
+   * sent. Lines are collected into LARGE batches (as many as one request holds) while the speech model keeps
+   * listening; what is left is packed into as few requests as possible at the end.
    */
   ai?: AiSubtitler | null
-  /** the AI translation stopped (bad key, daily limit, ...): transcription goes on, the rest stays untranslated */
-  onAiStopped?: (message: string) => void
+  /** the AI translation stopped (bad key, daily limit, busy, ...): transcription goes on, the rest stays untranslated */
+  onAiStopped?: (error: AiFatal) => void
   /** lines translated by the AI so far */
   onAiProgress?: (done: number) => void
   engine: Engine
@@ -123,6 +124,10 @@ export class SubtitleJob {
   private aiError: unknown = null
   private aiStopped = false
   private aiDone = 0
+  /** the story summary and names the AI found, kept with the film so a later run goes on with them */
+  private aiState: AiState | null = null
+  /** the AI run of "Translate again with AI", so Cancel can stop it */
+  private aiRun: AiSubtitler | null = null
   /** lines the AI could not translate even one by one (left empty) */
   get aiFailedLines() {
     return this.o.ai?.failedLines ?? 0
@@ -139,6 +144,8 @@ export class SubtitleJob {
       this.duration = r.duration
       this.complete = r.complete
       this.range = r.range ?? null
+      this.aiState = r.aiState ?? null
+      o.ai?.restore(r.aiState)
       o.tracks.original = r.original
       this.refreshTails()
     }
@@ -188,6 +195,7 @@ export class SubtitleJob {
       asmTranslated: null,
       complete: this.complete,
       range: this.range,
+      aiState: this.o.ai?.state() ?? this.aiState,
     })
   }
 
@@ -200,9 +208,15 @@ export class SubtitleJob {
   cancel() {
     this.cancelled = true
     this.o.ai?.cancel()
+    this.aiRun?.cancel()
     this.o.engine.cancel()
     void this.gen?.return(undefined)
     this.source?.dispose()
+  }
+
+  /** Stop only "Translate again with AI" (the lines done so far are kept). */
+  stopAi() {
+    this.aiRun?.cancel()
   }
 
   /** Add cues the assembler just finished to the editor; returns the (reactive) cue objects. */
@@ -252,17 +266,21 @@ export class SubtitleJob {
     })
   }
 
+  /** Lines already translated, as context for the AI (a resumed run, or "Translate again" on part of a film). */
+  private aiKnown() {
+    return this.o.tracks.original.filter((c) => c.translation).map((c) => ({ id: c.id, source: c.text.replace(/\s*\n\s*/g, ' '), target: c.translation!.replace(/\s*\n\s*/g, ' ') }))
+  }
+
   /** AI path: translate these cues now (one or more batches), storing text on each cue. Failures stop the AI only. */
-  private async aiTranslate(cues: Cue[]): Promise<void> {
-    const ai = this.o.ai
-    const todo = cues.filter((c) => c.translation === undefined)
+  private async aiTranslate(cues: Cue[], ai = this.o.ai, force = false): Promise<void> {
+    const todo = force ? cues : cues.filter((c) => c.translation === undefined)
     if (!ai || this.aiStopped || !todo.length) return
     ai.setFrom(this.spoken)
     try {
       await ai.translate(
         todo.map((c) => ({ id: c.id, text: c.text.replace(/\s*\n\s*/g, ' ') })),
         (part) => {
-          if (this.cancelled) return
+          if (this.cancelled || ai.cancelled) return
           for (const c of todo) {
             const r = part.get(c.id)
             if (!r) continue
@@ -274,27 +292,70 @@ export class SubtitleJob {
           this.o.onAiProgress?.(this.aiDone)
           void this.persist()
         },
+        this.aiKnown(),
       )
     } catch (e) {
-      if (this.cancelled || (e instanceof Error && e.message === 'cancelled')) return
-      if (e instanceof AiFatal || e instanceof AiRateLimited) {
+      if (this.cancelled || ai.cancelled || (e instanceof Error && e.message === 'cancelled')) return
+      if (e instanceof AiFatal) {
         this.aiStopped = true
-        this.o.onAiStopped?.(e.message)
+        void this.persist()
+        this.o.onAiStopped?.(e)
         return
       }
       throw e
     }
   }
 
-  /** AI path: queue finished cues; a batch goes out when AI_BATCH are waiting (or at the end with `flush`). */
+  /** AI path: queue finished cues; a batch goes out when one request is full (or at the end with `flush`). */
   private aiQueue(cues: Cue[], flush = false) {
+    const ai = this.o.ai
+    if (!ai) return
     this.aiPending.push(...cues)
-    while (this.aiPending.length >= AI_BATCH || (flush && this.aiPending.length)) {
-      const batch = this.aiPending.splice(0, AI_BATCH)
+    const send = (batch: Cue[]) => {
       this.aiChain = this.aiChain.then(() => this.aiTranslate(batch)).catch((e) => {
         this.aiError ??= e
       })
     }
+    // while Whisper listens: only FULL requests go out (the free tier counts requests, not lines)
+    const { maxLines, maxTokens } = ai.limits
+    for (;;) {
+      let n = 0
+      let cost = 0
+      while (n < this.aiPending.length && n < maxLines && cost + lineCost(this.aiPending[n]!.text) <= maxTokens) cost += lineCost(this.aiPending[n++]!.text)
+      if (n === this.aiPending.length) break // not full yet
+      send(this.aiPending.splice(0, Math.max(1, n)))
+    }
+    // at the end: everything left, packed by the subtitler into as few requests as possible
+    if (flush && this.aiPending.length) send(this.aiPending.splice(0))
+  }
+
+  /**
+   * "Translate again with AI" on a transcript that exists (finished or stopped): no Whisper. `onlyMissing` keeps
+   * the lines that already have a translation; otherwise every line is translated again (the old text stays on
+   * screen until its new one arrives). Returns the error that stopped the AI, if any: the lines done are kept.
+   */
+  async translateWithAi(ai: AiSubtitler, onlyMissing: boolean, onProgress?: (done: number, total: number) => void): Promise<AiFatal | null> {
+    const todo = this.o.tracks.original.filter((c) => c.text.trim() && (!onlyMissing || !c.translation))
+    ai.restore(this.aiState)
+    let stopped: AiFatal | null = null
+    const prev = { stopped: this.o.onAiStopped, progress: this.o.onAiProgress }
+    const start = this.aiDone
+    this.o.onAiStopped = (e) => (stopped = e)
+    this.o.onAiProgress = (n) => onProgress?.(n - start, todo.length)
+    this.aiStopped = false
+    this.cancelled = false // only called while no run is going (finished or paused)
+    this.aiRun = ai
+    onProgress?.(0, todo.length)
+    try {
+      await this.aiTranslate(todo, ai, true)
+    } finally {
+      this.o.onAiStopped = prev.stopped
+      this.o.onAiProgress = prev.progress
+      this.aiRun = null
+      this.aiState = ai.state()
+      await this.persist()
+    }
+    return stopped
   }
 
   /**
@@ -349,6 +410,10 @@ export class SubtitleJob {
   /** Runs (or continues) until the end of the range, or until cancel(). */
   async run(): Promise<JobOutcome> {
     this.cancelled = false
+    // a run continued after Cancel or after the AI stopped (e.g. the next day): the AI gets a fresh chance
+    this.o.ai?.resume()
+    this.aiStopped = false
+    this.aiError = null
     const { file, engine } = this.o
     const stats = import.meta.env.VITE_MOCK_WORKER ? (window.__nationsubStats = { peakBuffered: 0, windows: 0, maxAhead: 0 }) : null
     const source = (this.source = await (this.o.openSource ?? openAudioSource)(file)) // throws AudioDecodeError

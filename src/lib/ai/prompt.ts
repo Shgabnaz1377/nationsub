@@ -147,7 +147,7 @@ export interface AiBatchOutput {
  * Check an answer against the ids that were asked. Returns the parsed batch, or a plain-English problem that is
  * sent back to the model on the retry. Timing can never drift: only the asked ids are accepted, each exactly once.
  */
-export function parseAnswer(raw: string, asked: number[]): { ok: true; value: AiBatchOutput } | { ok: false; problem: string } {
+export function parseAnswer(raw: string, asked: number[]): { ok: true; value: AiBatchOutput } | { ok: false; problem: string; partial?: AiBatchOutput } {
   let data: unknown
   const text = raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')
   try {
@@ -170,14 +170,16 @@ export function parseAnswer(raw: string, asked: number[]): { ok: true; value: Ai
     lines.set(id, { text: tidy(l.text), fixed: typeof l.fixed === 'string' ? l.fixed.trim() : '' })
   }
   const missing = asked.filter((id) => !lines.has(id))
-  if (missing.length) return { ok: false, problem: `ids ${missing.join(', ')} were missing${extra.length ? ` and it had ids that were not asked or repeated (${extra.join(', ')})` : ''}.` }
-  if (extra.length) return { ok: false, problem: `it had ids that were not asked or repeated (${extra.join(', ')}).` }
+  if (extra.length) return { ok: false, problem: `${missing.length ? `ids ${missing.join(', ')} were missing and ` : ''}it had ids that were not asked or repeated (${extra.join(', ')}).` }
   const names = Array.isArray(d.names)
     ? (d.names as Array<{ source?: unknown; target?: unknown }>)
         .filter((n) => typeof n?.source === 'string' && typeof n?.target === 'string' && n.source.trim() && n.target.trim())
         .map((n) => ({ source: String(n.source).trim(), target: String(n.target).trim() }))
     : []
-  return { ok: true, value: { lines, summary: typeof d.summary === 'string' ? d.summary.trim() : '', names } }
+  const value = { lines, summary: typeof d.summary === 'string' ? d.summary.trim() : '', names }
+  // only some ids missing (nothing extra, nothing repeated): the caller may keep the safe part and ask for the rest
+  if (missing.length) return { ok: false, problem: `ids ${missing.join(', ')} were missing.`, ...(lines.size ? { partial: value } : {}) }
+  return { ok: true, value }
 }
 
 /** A subtitle line as a player shows it: literal "\n" turned into a line break, no stray quotes or spaces. */

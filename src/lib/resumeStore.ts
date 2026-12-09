@@ -17,6 +17,8 @@ export interface ResumeRecord {
   complete: boolean
   /** the From/To range this run covers (null = whole film) */
   range?: { from: number; to: number } | null
+  /** AI translation: the story summary and names found so far (v1.4.1) */
+  aiState?: { summary: string; names: Array<{ source: string; target: string }> } | null
 }
 
 export interface KeyParts {

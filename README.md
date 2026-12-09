@@ -4,7 +4,7 @@ Subtitles for any video, in the language you want. **English, Italian and Persia
 
 Live: https://shgabnaz1377.github.io/nationsub/
 
-Version **1.4.0**. Everything below is also in `docs/CHANGELOG.md`.
+Version **1.4.1**. Everything below is also in `docs/CHANGELOG.md`.
 
 ## How to use
 
@@ -41,11 +41,13 @@ Off by default. On-device translation (NLLB, TranslateGemma) stays the default, 
 
 With **AI translation** on, the app works like a human subtitler with an assistant (the approach of LLM-Subtrans, gemini-srt-translator and VideoLingo; details and sources in `docs/TRANSLATION.md`):
 
-* Lines go to the AI in **batches of 40**, each with the 8 lines before it (already translated), a **running summary of the story** that the AI updates after every batch, the film's **names** (yours first, then the ones it found) and your optional note about the film.
+* Lines go to the AI in **a few large batches** (up to 250 lines / ~20k tokens per request for Gemini, 150 for Claude), each with the 8 lines before it (already translated), a **running summary of the story** that the AI updates after every batch, the film's **names** (yours first, then the ones it found) and your optional note about the film. A 70–90 minute film (~800–1200 lines) needs about 4–6 requests; the settings show "About N requests" before you start. Gemini's free tier allows roughly 5 requests a minute and 20 a day per model, so requests are paced at least 13 s apart.
 * The prompt asks for natural spoken subtitles (ta'arof and idioms as what an English speaker would say, slang stays slang, no censoring, no explanations), at most 42 characters per line and 2 lines, and the same id for every line, so the timing never moves. A sentence that runs over two cues is translated as one and split back over the same cues.
 * In the same pass the AI fixes **obvious Whisper mis-hearings** in the Persian (it returns the corrected line, which replaces the transcript line; you can still edit it).
-* The answer is JSON `{id, text, fixed}` and is **checked against the ids that were asked**: missing, extra or repeated ids are rejected, asked again with the problem explained, then the batch is split in halves down to single lines. A rate limit is waited out (the provider's own delay); a bad key, an unknown model or a used-up daily quota stops only the AI with a plain message, while the transcript goes on. Lines without a translation can be translated later: run *Make subtitles* again on the same film.
-* Batches go out while Whisper keeps listening, so the AI adds almost no time. Cancel stops it at once.
+* The answer is JSON `{id, text, fixed}` and is **checked against the ids that were asked**: an answer with an extra or repeated id is rejected whole, asked again with the problem explained, then split in halves down to single lines. If ids are only *missing*, the lines that are surely right are kept and only the rest (plus the line just before each gap) is asked again.
+* Errors are told apart and shown in plain words (en/it/fa) with the model's name: **Google busy (HTTP 500/503, network, no answer in 5 min)** → retries after 5 s, 15 s and 30 s, then the **next model** (Flash-Lite, then other Flash models the key has), and the app says which model it is using; **per-minute limit (429)** → waits the time Google asks, at most 3 times; **daily limit (429 per day)**, **bad key (400/401/403)** or **unknown model (404)** → stops at once. Nothing ever waits forever, and every line already translated is kept and saved.
+* **Translate again with AI** (on finished or stopped results): translate the transcript you already have, with another model, provider or key, **without running Whisper again**. By default only the lines without a translation are sent; "All lines" replaces the translation.
+* A batch goes out while Whisper keeps listening only once it is full; what is left is sent at the end, packed into as few requests as possible. Cancel stops it at once.
 
 Providers: **Google Gemini** (AI Studio key; models `gemini-flash-latest` (default), `gemini-flash-lite-latest`, `gemini-pro-latest`, or any id; free tier with daily limits; on the free tier Google may use what you send to improve its products) and **Anthropic Claude** (`claude-opus-5-5` default, `claude-sonnet-5-5`, `claude-haiku-5-5`; paid; called from the browser with the official SDK). The key is stored only in this browser (localStorage), never logged, never put in a URL, and **Forget key** removes it. Only the text of the lines, the story summary, the names and your note are sent.
 

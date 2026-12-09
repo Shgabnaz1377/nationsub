@@ -64,3 +64,64 @@ test('AI translation: opt-in with consent, own key kept in the browser, only tex
   await expect(page.getByTestId('ai-key')).toHaveValue('')
   expect(errors).toEqual([])
 })
+
+async function setUpAi(page: import('@playwright/test').Page) {
+  await page.goto('./')
+  await page.getByTestId('file').setInputFiles({ name: 'Clip.wav', mimeType: 'audio/wav', buffer: wav() })
+  await page.getByTestId('spoken').selectOption('en')
+  await page.getByTestId('target').selectOption('it')
+  await page.getByTestId('ai-toggle').check()
+  await page.getByTestId('ai-key').fill('test-key-123')
+  await page.getByTestId('ai-consent-box').check()
+}
+
+test('AI translation v1.4.1: Google overloaded (503) -> short retries -> next model, and the estimate is shown', async ({ page }) => {
+  const errors: string[] = []
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
+  page.on('pageerror', (e) => errors.push(e.message))
+  await setUpAi(page)
+  await expect(page.getByTestId('ai-model')).toHaveValue('gemini-flash-latest')
+  await expect(page.getByTestId('ai-estimate')).toContainText(/About 1 requests? to Google Gemini/)
+  await expect(page.getByTestId('ai-estimate')).toContainText('20 a day')
+  await page.evaluate(() => { window.__mockAiFail = { 'gemini-flash-latest': 503 } })
+  await page.getByTestId('make').click()
+  await expect(page.getByTestId('confirm-ai-estimate')).toBeVisible()
+  await page.getByTestId('confirm-go').click()
+  await expect(page.getByTestId('new-file')).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByTestId('row-text').first()).toHaveValue(/^AI \(gemini-flash-lite-latest\): Hello/)
+  expect(new Set(await page.evaluate(() => window.__mockAiModels ?? []))).toEqual(new Set(['gemini-flash-lite-latest']))
+  await expect(page.getByTestId('notice')).toBeHidden()
+  expect(errors).toEqual([])
+})
+
+test('AI translation v1.4.1: daily limit stops with a plain reason; "Translate again with AI" finishes it without Whisper', async ({ page }) => {
+  const errors: string[] = []
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
+  page.on('pageerror', (e) => errors.push(e.message))
+  await setUpAi(page)
+  await page.evaluate(() => { window.__mockAiFail = { '*': 'daily' } })
+  await page.getByTestId('make').click()
+  await page.getByTestId('confirm-go').click()
+  await expect(page.getByTestId('new-file')).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByTestId('notice')).toContainText('Today’s free limit for gemini-flash-latest is used up')
+  await expect(page.getByTestId('notice')).toContainText('Everything translated so far is kept')
+  const rows = await page.getByTestId('row').count()
+  expect(rows).toBeGreaterThan(0)
+  await expect(page.getByTestId('ai-again')).toContainText(`${rows} lines without a translation`)
+  const windowsBefore = await page.evaluate(() => window.__nationsubStats?.windows ?? 0)
+
+  // the next day / another model: translate the transcript that exists
+  await page.evaluate(() => { window.__mockAiFail = {}; window.__mockAiRequests = [] })
+  await page.getByTestId('ai-again').click()
+  await expect(page.getByTestId('ai-again-panel')).toBeVisible()
+  await expect(page.getByTestId('ai-again-missing')).toBeChecked()
+  await expect(page.getByTestId('ai-again-estimate')).toContainText(`About 1 requests to Google Gemini for ${rows} lines`)
+  await page.getByTestId('ai-again-model').fill('gemini-flash-lite-latest')
+  await page.getByTestId('ai-again-start').click()
+  await expect(page.getByTestId('notice')).toContainText('AI translation finished with gemini-flash-lite-latest', { timeout: 15_000 })
+  await expect(page.getByTestId('row-text').first()).toHaveValue(/^AI: Hello/)
+  await expect(page.getByTestId('ai-again')).not.toContainText('without a translation')
+  // Whisper did not run again
+  expect(await page.evaluate(() => window.__nationsubStats?.windows ?? 0)).toBe(windowsBefore)
+  expect(errors).toEqual([])
+})

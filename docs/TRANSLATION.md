@@ -1,6 +1,6 @@
 # Translation in NationSub: how subtitlers do it, what we built, what we measured
 
-Written 2026-12-09 for v1.4. Problem from a real test of v1.3.3 (a 2:20 colloquial Persian TV clip, Chrome, WebGPU, 16 GB, "Best translation" on):
+Written 2026-12-09 for v1.4; section 6 added the same day for v1.4.1 (the AI path in real use). Problem from a real test of v1.3.3 (a 2:20 colloquial Persian TV clip, Chrome, WebGPU, 16 GB, "Best translation" on):
 TranslateGemma "could not start (it returned no text for a test sentence)", NLLB took over, and the English was literal or garbled
 ("Bennis's household items invite you to watch this series.", "Two of two of two.").
 Two separate causes are behind that garble. **Whisper** mis-heard some words, and only a translator that reads context can repair that. **NLLB** translated word by word, line by line, with no idea of the scene.
@@ -67,20 +67,18 @@ Papers, abstracts only:
 - **Names in this film:** typed by the user, applied before every translator.
 
 **AI translation (opt-in, the user's own key; only text is sent)** (`src/lib/ai/`)
-- **Batches:** 40 lines per request, each with the 8 previous lines and their translations, the story summary, the glossary and the user's note about the film.
+- **Batches** (v1.4.1, see section 6): as few large requests as possible (Gemini up to 250 lines / ~20k estimated tokens, Claude 150 / 10k), each with the 8 previous lines and their translations, the story summary, the glossary and the user's note about the film.
 - **System prompt:**
   - A subtitler persona; natural spoken English; ta'arof and idioms with examples; forms of address; register kept; no censoring or notes.
   - Names come from the glossary; a sentence spread over cues is split back by id.
   - Lines are at most 42 characters, at most 2 lines.
   - The model returns the corrected Persian in `fixed` when a word was obviously mis-heard.
-- **Answer:** JSON `{lines:[{id,text,fixed}], summary, names}`, using Gemini `responseSchema` or Claude `output_config.format` json_schema. It is validated against the asked ids (missing, extra or repeated ids are rejected); then retried once with the problem stated, then split into halves down to single lines. A line that never comes back is left empty and counted.
-- **Rate limits:**
-  - Gemini's `RetryInfo.retryDelay` and Claude's `retry-after` are honoured.
-  - A per-day quota, a bad key or an unknown model stops only the AI, with a plain message. Transcription goes on, and the missing lines are translated on the next run.
+- **Answer:** JSON `{lines:[{id,text,fixed}], summary, names}`, using Gemini `responseSchema` or Claude `output_config.format` json_schema. It is validated against the asked ids: an extra or repeated id rejects the whole answer; it is retried once with the problem stated, then split into halves down to single lines. When ids are only missing (v1.4.1), the lines that are surely right are kept and only the rest, plus the line just before each gap (it may have swallowed the missing one), is asked again. A line that never comes back is left empty and counted.
+- **Errors and rate limits:** see section 6 (v1.4.1 replaced the v1.4 behaviour, which treated HTTP 503 as "slow down" and waited for many minutes).
 - **Gemini:**
   - REST from the browser with the `x-goog-api-key` header; a live CORS preflight from the Pages origin was allowed.
   - Default model `gemini-flash-latest`; `-lite-latest` and `-pro-latest` are offered and any id can be typed. Safety filters are set to `BLOCK_NONE` so swearing does not block a batch.
-  - Free-tier limits are not published as fixed numbers. Third-party reports for autumn 2026 say about 5 requests/min and 20/day on Flash, and 15/min and 500/day on Flash-Lite. A full film (~2000 lines = ~50 requests) can therefore need Flash-Lite or a second day on the free tier.
+  - Free-tier limits are not published as fixed numbers. Third-party reports for autumn 2026 say about 5 requests/min and 20/day on Flash, and 15/min and 500/day on Flash-Lite. With v1.4's 40-line batches a full film needed ~25–50 requests; v1.4.1 packs ~1000 lines into 4–6 (section 6). The real test's AI Studio page showed, for Flash on the free tier: **RPM 5, TPM 250K, RPD 20**.
   - **On the free tier Google may use what is sent to improve its products, and people may read it.** The consent box says so.
 - **Claude:**
   - The official SDK in the browser (`dangerouslyAllowBrowser`, the user's own key), loaded only when used.
@@ -158,3 +156,57 @@ Reading both together:
 Every remaining error above is one that a subtitler reading the scene would not make: «بچه پررو» = "cheeky brat", «خفه شو بابا» = "oh, shut up" (here «بابا» is "man", not "Dad"), «چشم» = "sure", «بی معرفت» = "you never call". The AI prompt names exactly these cases, sees 8 previous lines and a story summary, and can also repair Whisper's mis-hearings, which no on-device translator can. **None of that has been measured** (no keys here). The first real test is Shabnaz's clip.
 
 To re-run: `NATIONSUB_MODELS=<folder in Hub layout> LAB=nllb-v133,nllb-v14,gemma-q4f16-v14 npm run lab:translate`, then `node scripts/lab/report.mjs`.
+
+
+## 6. v1.4.1: the AI path in real use, and the fix
+
+**What happened** (Shabnaz's laptop, 2026-12-09; a 70-minute Persian film; Gemini with a new free AI Studio key; model `gemini-flash-latest`):
+- `POST …/models/gemini-flash-latest:generateContent` returned **HTTP 503** (Google overloaded), not 429.
+- v1.4 mapped every 5xx to the same class as a 429 ("slow down") and backed off 2 s, 4 s, … up to 120 s, 8 times per request, for every batch. The screen showed "The AI asked to slow down: waiting 64 s… 120 s…" and "Translating the lines: 0 of 5" for 10+ minutes. Nothing was translated.
+- Her AI Studio rate-limit page (free tier, Flash text model): **RPM 5, TPM 250K, RPD 20**; 6 already used that day.
+- Batches of 40 lines while Whisper streams (and the leftover lines as a separate small batch) would need ~25–30 requests for a 70-minute film: more than a whole day's free quota even with no errors.
+
+**What v1.4.1 does** (`src/lib/ai/subtitler.ts`, `gemini.ts`, `job.ts`):
+
+| Google answers | Meaning | v1.4.1 reaction | Shown (en/it/fa) |
+|---|---|---|---|
+| 500 / 502 / 503 / 504, network error, no answer in 5 min | Google busy | retry after **5 s, 15 s, 30 s**; then the **next model** | "gemini-flash-latest is overloaded (HTTP 503). Trying again in 15 s (2 of 3)…", "… switching to gemini-flash-lite-latest", "AI model in use: …" |
+| every model in the list busy | – | **stop** (after ≤ 50 s of waits per model), keep everything | "Google's servers stayed overloaded on every model tried …" |
+| 429 with a per-minute quota / `retryDelay` | per-minute limit | wait Google's delay (5–65 s), **at most 3 times**, then stop | "Per-minute limit … waiting 34 s" |
+| 429 with a `…PerDay…` quota id (or "per day" in the message) | **daily limit** | **stop at once** (one call, no retry) | "Today's free limit for gemini-flash-latest is used up. Continue tomorrow, or choose another model (e.g. gemini-flash-lite-latest, which has its own daily limit) or another key, then press *Translate again with AI*" |
+| 400 `API_KEY_INVALID`, 401, 403 | key refused | stop | "The API key was refused …" |
+| 404, or 400 "model … not found" | no such model | stop if it is the model the user chose; **skip** if it is a fallback | "The model … does not exist or this key cannot use it" |
+
+Every message ends with Google's own text ("Details: …"), so the real reason is visible.
+
+**Model fallback order** (Gemini only; Claude has its own server-side fallback): the chosen model, then `gemini-flash-lite-latest` (a different, less loaded pool, with a much larger free daily limit), then the newest numbered Flash-Lite and Flash models **that the key's own model list contains**. The list is fetched at the start of a run with the key only (`GET /v1beta/models`, no subtitle text; *Check key* fills it too). Without the list, the fixed fallbacks are `gemini-flash-lite-latest`, `gemini-flash-latest`, `gemini-2.5-flash`, `gemini-2.5-flash-lite`; ids the key does not have are skipped (404). Current model ids could not be checked on Google's own pages: ai.google.dev is blocked from the cloud session, and web search results conflicted (e.g. `gemini-3-flash-preview` vs `gemini-3.8-flash`). That is why the app relies on the `-latest` aliases and on the key's own list instead of hard-coded version numbers. The model box now accepts any id (suggestions from the list and from *Check key*).
+
+**Request budget:**
+- Lines are packed by **estimated tokens** (Latin ≈ 4 characters a token, Persian ≈ 2.5, counted on the safe side; a line costs its text in, about as much out, plus JSON). Gemini: ≤ 250 lines and ≤ 20k tokens of lines per request. That leaves wide room under 250K TPM and the model's output limit. Claude: ≤ 150 lines / 10k, so the answer fits `max_tokens` 16000 without streaming.
+- Batches are **balanced**, e.g. 1000 lines → 4 requests of ~250, not 3 × 300 + 1 × 100.
+- While Whisper listens, a batch goes out **only when it is full**. At the end, everything left is packed into as few requests as possible.
+- Requests are at least **13 s apart** (5 per minute).
+- **Unit test:** 1000 cues of real colloquial Persian from the fixture → ≤ 6 requests, none smaller than 150 lines, each < 60k characters. The same 1000 cues streamed through the job, 4 per window → ≤ 6 requests.
+- **Not measured on the real Gemini:** how long one 250-line request takes (the UI warns "a big batch can take 1–3 minutes"), and whether Flash drops ids more often in big batches. If it drops ids, only the missing lines (and the line before each gap) are asked again.
+- The UI shows "About N requests to Gemini" in the settings (≈ 14 lines per minute of film), in the confirm dialog, and exactly in the new panel.
+
+**Translate again with AI:** on finished or stopped results. The user picks the provider, the model or a new key and translates the existing transcript **without running Whisper**: only the lines without a translation (the default), or all lines. In "all lines" mode the old translation stays until its new one arrives, so a stop half-way loses nothing. The story summary and the names found are saved with the film (`aiState` in the resume record) and carried into the next run. The already translated lines are sent as context, never translated again.
+
+**Tests** (`tests/ai.test.ts`, fake providers, no keys):
+- 503 → 5/15/30 s → next model, and the status says which one.
+- All models busy → stop after bounded waits, with the first batch kept.
+- A fallback 404 is skipped; a 404 on the chosen model stops.
+- A timeout counts as busy.
+- Per-minute 429 waits, then stops.
+- Pacing: calls at 0, 13, 26 s.
+- Daily 429 → one call, stop, saved. "Translate again" then sends only the missing ids, with the saved summary and the earlier lines as context.
+- "All lines" stopped half-way keeps the old text.
+- 1000-cue packing, and the streaming job with 1000 cues.
+- Strict ids: an extra id rejects the whole answer.
+- The model chain filters out image, TTS and live models.
+
+**Playwright** (`e2e/ai.spec.ts`, mock build):
+- 503 on Flash → the lines come from Flash-Lite with no error shown.
+- Daily limit → a plain notice, then *Translate again with AI* with another model finishes every line while Whisper's window count stays the same.
+
+**Still not tested here:** real Gemini/Claude calls (no keys in the cloud, on purpose).
