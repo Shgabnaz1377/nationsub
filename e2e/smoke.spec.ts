@@ -24,7 +24,7 @@ test('main flow: drop, confirm, run, edit, download, cancel, run again', async (
 
   await page.goto('./')
   await expect(page.getByTestId('promise')).toContainText('never leaves your computer')
-  await expect(page.getByTestId('version')).toHaveText(/NationSub v1\.3\.\d+/)
+  await expect(page.getByTestId('version')).toHaveText(/NationSub v1\.4\.\d+/)
   await expect(page.getByTestId('make')).toBeDisabled()
 
   await page.getByTestId('file').setInputFiles(clip)
