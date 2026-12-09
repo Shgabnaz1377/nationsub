@@ -107,20 +107,20 @@ describe('translation overlaps with transcription', () => {
     await make(f, tracks()).run()
     expect(maxGap).toBeLessThanOrEqual(4) // 2 in flight + the open cue + the one being heard
   })
-  it('translates sentence by sentence, in one batch per window', async () => {
+  it('sends whole sentences, one batch per window (the NLLB worker splits them itself, TranslateGemma does not)', async () => {
     const f = fakeEngine()
     f.engine.process = async (req) => ({ index: req.index, spoken: 'fa', original: [{ text: 'سلام، خوش اومدید. بفرمایید منو.', timestamp: [req.keepFrom + 0.5, req.keepFrom + 3] }] })
     const t = tracks()
     await make(f, t, {}, 26).run()
     expect(f.translateCalls).toHaveLength(1)
-    expect(f.translateCalls[0]).toEqual(['سلام، خوش اومدید.', 'بفرمایید منو.'])
-    expect(t.original[0]!.translation).toBe('T:سلام، خوش اومدید. T:بفرمایید منو.')
+    expect(f.translateCalls[0]).toEqual(['سلام، خوش اومدید. بفرمایید منو.'])
+    expect(t.original[0]!.translation).toBe('T:سلام، خوش اومدید. بفرمایید منو.')
   })
-  it('applies the glossary before translating', async () => {
+  it("puts the film's names in their subtitle spelling before translating", async () => {
     const f = fakeEngine()
-    f.engine.process = async (req) => ({ index: req.index, spoken: 'fa', original: [{ text: 'یک کوبیده و دوغ لطفاً', timestamp: [req.keepFrom + 0.5, req.keepFrom + 3] }] })
-    await make(f, tracks(), {}, 26).run()
-    expect(f.translateCalls[0]).toEqual(['یک kubideh و doogh لطفاً'])
+    f.engine.process = async (req) => ({ index: req.index, spoken: 'fa', original: [{ text: 'علی بیا اینجا', timestamp: [req.keepFrom + 0.5, req.keepFrom + 3] }] })
+    await make(f, tracks(), { names: [{ from: 'علی', to: 'Ali' }] }, 26).run()
+    expect(f.translateCalls[0]).toEqual(['Ali بیا اینجا'])
   })
   it('does not translate when the subtitle language is the spoken one', async () => {
     const f = fakeEngine()
@@ -263,7 +263,7 @@ describe('every cue keeps its own translation (no drift between the two language
     const f = scripted(texts, (segs) => (segs.length > 1 ? segs.slice(0, 1).map((x) => `T:${x}`) : segs.map((x) => `T:${x}`)))
     const t = tracks()
     await make(f, t, {}, 3 * 26).run()
-    expect(t.original.map((c) => c.translation)).toEqual(['T:یک. T:دو.', 'T:سه', 'T:چهار. T:پنج'])
+    expect(t.original.map((c) => c.translation)).toEqual(['T:یک. دو.', 'T:سه', 'T:چهار. پنج'])
   })
   it('after a stopped run, cues that were still waiting for a translation get it on resume', async () => {
     const f1 = scripted(['a a', 'b b', 'c c', 'd d'], (segs) => segs.map((x) => `T:${x}`))

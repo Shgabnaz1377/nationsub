@@ -9,7 +9,10 @@ import { wrapText, type Cue } from './segments'
 import { AudioDecodeError } from './audio'
 import { TranslatorUnavailableError } from './translatorChain'
 import { openAudioSource, type AudioSource } from './source'
-import { joinTranslation, planTranslation } from './translatePlan'
+import { translateCueBatch } from './cueTranslate'
+import type { ContextLine } from './contextPlan'
+import type { NameEntry } from './onDevice'
+import { AI_BATCH, AiFatal, AiRateLimited, type AiSubtitler } from './ai/subtitler'
 import { HOP_S, isSilent, windowCount } from './windows'
 
 export interface Tracks {
@@ -49,6 +52,17 @@ export interface JobOptions {
   /** called once when no translator fits next to the speech model: translation waits until the speech model is released */
   onDefer?: (reasons: string[]) => void
   fallbackSpoken?: string
+  /** names and terms of this film (typed by the user): fixed spellings for every translator */
+  names?: NameEntry[]
+  /**
+   * Opt-in AI translation with the user's own key: replaces the on-device translator. Only the transcript TEXT is
+   * sent. Batches of AI_BATCH lines are translated while the speech model keeps listening.
+   */
+  ai?: AiSubtitler | null
+  /** the AI translation stopped (bad key, daily limit, ...): transcription goes on, the rest stays untranslated */
+  onAiStopped?: (message: string) => void
+  /** lines translated by the AI so far */
+  onAiProgress?: (done: number) => void
   engine: Engine
   tracks: Tracks
   /** only this part of the film (cue times stay relative to the whole film) */
@@ -100,6 +114,18 @@ export class SubtitleJob {
   private gen: AsyncGenerator<unknown> | null = null
   private source: AudioSource | null = null
   private range: Range | null
+  /** the last lines translated (source + translation): context for the next ones */
+  private history: ContextLine[] = []
+  /** AI path: finished cues waiting for a full batch, and the chain the batches run on */
+  private aiPending: Cue[] = []
+  private aiChain: Promise<void> = Promise.resolve()
+  private aiError: unknown = null
+  private aiStopped = false
+  private aiDone = 0
+  /** lines the AI could not translate even one by one (left empty) */
+  get aiFailedLines() {
+    return this.o.ai?.failedLines ?? 0
+  }
 
   constructor(private o: JobOptions) {
     this.spoken = o.spoken
@@ -172,6 +198,7 @@ export class SubtitleJob {
 
   cancel() {
     this.cancelled = true
+    this.o.ai?.cancel()
     this.o.engine.cancel()
     void this.gen?.return(undefined)
     this.source?.dispose()
@@ -204,27 +231,69 @@ export class SubtitleJob {
   }
 
   /**
-   * Translate each cue as its OWN unit and store the result on that same cue. A cue is split into
-   * sentences only inside itself and joined back inside itself; nothing is ever carried across a
-   * cue boundary, so the English can not drift away from the Persian.
+   * On-device: translate whole sentences (a sentence cut over two cues is translated once and split back over
+   * the same cues), with the previous lines as context and the film's names fixed. The result is stored ON each
+   * cue (same id, same times), so the two languages can never drift apart.
    */
   private async translateCues(cues: Cue[]): Promise<void> {
     const todo = cues.filter((c) => c.translation === undefined)
     if (!todo.length) return
-    const plan = planTranslation(todo.map((c) => c.text.replace(/\s*\n\s*/g, ' ')), this.spoken)
     const { engine } = this.o
-    let outs: string[] = plan.segments.length ? await engine.translate(this.spoken, plan.segments) : []
-    if (outs.length !== plan.segments.length) {
-      // A batch that comes back with the wrong number of pieces cannot be trusted piece by piece:
-      // translate the pieces one at a time instead.
-      outs = []
-      for (const seg of plan.segments) outs.push((await engine.translate(this.spoken, [seg]))[0] ?? '')
-    }
-    if (this.cancelled) return // a late answer after Cancel is dropped; the cue is translated again on resume
-    const joined = joinTranslation(plan, outs)
-    todo.forEach((c, i) => {
-      c.translation = wrapText(joined[i] ?? '')
+    const res = await translateCueBatch(todo, {
+      spoken: this.spoken,
+      names: this.o.names,
+      history: this.history,
+      translate: (texts, context) => engine.translate(this.spoken, texts, context),
     })
+    if (this.cancelled) return // a late answer after Cancel is dropped; the cue is translated again on resume
+    todo.forEach((c) => {
+      c.translation = wrapText(res.get(c.id) ?? '')
+    })
+  }
+
+  /** AI path: translate these cues now (one or more batches), storing text on each cue. Failures stop the AI only. */
+  private async aiTranslate(cues: Cue[]): Promise<void> {
+    const ai = this.o.ai
+    const todo = cues.filter((c) => c.translation === undefined)
+    if (!ai || this.aiStopped || !todo.length) return
+    ai.setFrom(this.spoken)
+    try {
+      await ai.translate(
+        todo.map((c) => ({ id: c.id, text: c.text.replace(/\s*\n\s*/g, ' ') })),
+        (part) => {
+          if (this.cancelled) return
+          for (const c of todo) {
+            const r = part.get(c.id)
+            if (!r) continue
+            c.translation = wrapText(r.text)
+            // an obvious mis-hearing the model corrected: the Persian line is fixed too (the user can still edit it)
+            if (r.fixed && r.fixed.replace(/\s+/g, ' ') !== c.text.replace(/\s+/g, ' ')) c.text = wrapText(r.fixed)
+            this.aiDone++
+          }
+          this.o.onAiProgress?.(this.aiDone)
+          void this.persist()
+        },
+      )
+    } catch (e) {
+      if (this.cancelled || (e instanceof Error && e.message === 'cancelled')) return
+      if (e instanceof AiFatal || e instanceof AiRateLimited) {
+        this.aiStopped = true
+        this.o.onAiStopped?.(e.message)
+        return
+      }
+      throw e
+    }
+  }
+
+  /** AI path: queue finished cues; a batch goes out when AI_BATCH are waiting (or at the end with `flush`). */
+  private aiQueue(cues: Cue[], flush = false) {
+    this.aiPending.push(...cues)
+    while (this.aiPending.length >= AI_BATCH || (flush && this.aiPending.length)) {
+      const batch = this.aiPending.splice(0, AI_BATCH)
+      this.aiChain = this.aiChain.then(() => this.aiTranslate(batch)).catch((e) => {
+        this.aiError ??= e
+      })
+    }
   }
 
   /**
@@ -232,6 +301,7 @@ export class SubtitleJob {
    * carry on transcribing: the lines are translated after the speech model has been released.
    */
   private async translateOrDefer(cues: Cue[]): Promise<void> {
+    if (this.o.ai) return this.aiQueue(cues)
     if (this.deferred) return
     try {
       await this.translateCues(cues)
@@ -245,6 +315,19 @@ export class SubtitleJob {
   /** After the transcription: free the speech model if it was in the way, then translate what is still missing. */
   private async translateRemaining(missing: Cue[]): Promise<void> {
     const { engine } = this.o
+    if (this.o.ai) {
+      this.aiQueue(missing.filter((c) => !this.aiPending.includes(c)), true)
+      const total = missing.length
+      const before = this.aiDone
+      const tick = setInterval(() => this.o.onProgress({ ...this.lastProgress, translating: { done: Math.min(total, this.aiDone - before), total } }), 500)
+      try {
+        await this.aiChain
+      } finally {
+        clearInterval(tick)
+      }
+      if (this.aiError) throw this.aiError
+      return
+    }
     if (this.deferred) {
       engine.releaseSpeech()
       await new Promise((r) => setTimeout(r, this.o.settleMs ?? 1500))
@@ -367,6 +450,9 @@ export class SubtitleJob {
       if (this.stats.read === 0 && this.nextWindow <= lastWindow) throw new AudioDecodeError('noAudio', 'noAudio')
       await queue // let the translator catch up
       if (queueError) throw queueError
+      if (this.cancelled) return this.stop()
+      await this.aiChain // AI batches still on their way
+      if (this.aiError) throw this.aiError
       if (this.cancelled) return this.stop()
       this.finish()
       if (this.translating) {

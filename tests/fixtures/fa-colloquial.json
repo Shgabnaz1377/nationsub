@@ -1,0 +1,73 @@
+{
+  "about": "Colloquial Persian film/TV dialogue written for NationSub's translation checks (not taken from any film). Each line is one subtitle cue as Whisper would give it: little punctuation, and some sentences run over two cues ('continues': true means the sentence goes on in the next cue). 'en' is a natural English subtitle a human subtitler would write, not a literal gloss. 'names' are the per-film names a glossary would hold.",
+  "names": { "علی": "Ali", "مریم": "Maryam", "خاله": "Auntie" },
+  "scenes": [
+    {
+      "title": "A guest arrives for dinner (ta'arof)",
+      "lines": [
+        { "id": 1, "fa": "سلام خاله جون خوش اومدی بفرما تو", "en": "Hi, Auntie! Welcome, come on in." },
+        { "id": 2, "fa": "وای چرا زحمت کشیدی اینا چیه آوردی", "en": "Oh, you shouldn't have! What's all this?" },
+        { "id": 3, "fa": "قابل شما رو نداره ناقابله", "en": "It's nothing, really. Just a little something." },
+        { "id": 4, "fa": "دستت درد نکنه عزیزم بشین بشین", "en": "Thank you, sweetheart. Sit, sit." },
+        { "id": 5, "fa": "نه تو رو خدا اول شما بفرمایید", "en": "No, please, you first." },
+        { "id": 6, "fa": "تعارف نکن دیگه خونه خودته", "en": "Don't be so formal. Make yourself at home." },
+        { "id": 7, "fa": "مامان غذا رو بکشم همه گشنه‌شونه", "en": "Mom, should I serve? Everyone's starving." },
+        { "id": 8, "fa": "آره مادر فقط ته دیگ رو یادت نره", "en": "Yes, dear. Just don't forget the tahdig." },
+        { "id": 9, "fa": "به به دستپختت حرف نداره خاله", "en": "Mmm! Your cooking is amazing, Auntie." },
+        { "id": 10, "fa": "نوش جان بازم بکش تعارف نکن", "en": "Enjoy! Have some more, don't be shy." }
+      ]
+    },
+    {
+      "title": "Two friends (slang)",
+      "lines": [
+        { "id": 11, "fa": "داداش دمت گرم خیلی آقایی", "en": "Thanks, bro. You're the best." },
+        { "id": 12, "fa": "بابا بیخیال کاری نکردم که", "en": "Come on, forget it. It was nothing." },
+        { "id": 13, "fa": "این یارو کیه هی زنگ میزنه", "en": "Who's this guy who keeps calling?" },
+        { "id": 14, "fa": "ولش کن حوصله‌شو ندارم", "en": "Forget him. I can't deal with him right now." },
+        { "id": 15, "fa": "چته چرا امروز پکری", "en": "What's up with you? Why so down today?" },
+        { "id": 16, "fa": "هیچی بابا یه کم قاطی کردم", "en": "Nothing, man. I just lost it a bit." },
+        { "id": 17, "fa": "جون من راستشو بگو", "en": "Come on, tell me the truth." },
+        { "id": 18, "fa": "به خدا چیزی نیست فقط خسته‌ام", "en": "I swear it's nothing. I'm just tired." },
+        { "id": 19, "fa": "ای بابا باز شروع کردی", "en": "Oh, come on. Not this again." },
+        { "id": 20, "fa": "خفه شو بابا خودت بدتری", "en": "Oh, shut up. You're worse." }
+      ]
+    },
+    {
+      "title": "Making a plan (sentences that run over two cues)",
+      "lines": [
+        { "id": 21, "fa": "اگه فردا صبح زود بیای", "en": "If you come early tomorrow morning,", "continues": true },
+        { "id": 22, "fa": "میتونیم با هم بریم بازار", "en": "we can go to the bazaar together." },
+        { "id": 23, "fa": "باشه ولی اگه دیر کنی", "en": "Okay, but if you're late,", "continues": true },
+        { "id": 24, "fa": "دیگه منتظرت نمیمونم ها", "en": "I'm not waiting for you, I mean it." },
+        { "id": 25, "fa": "خیالت راحت سر ساعت اونجام", "en": "Don't worry, I'll be there on the dot." },
+        { "id": 26, "fa": "عمراً تو هیچ وقت سر وقت نمیای", "en": "No way. You're never on time." }
+      ]
+    },
+    {
+      "title": "Family trouble (idioms, mild swearing)",
+      "lines": [
+        { "id": 27, "fa": "چه خاکی تو سرم بریزم حالا", "en": "What the hell do I do now?" },
+        { "id": 28, "fa": "گندشو در آوردی دیگه", "en": "You really screwed it up this time." },
+        { "id": 29, "fa": "به من چه تقصیر خودش بود", "en": "Not my problem. It was his own fault." },
+        { "id": 30, "fa": "بچه پررو با من درست حرف بزن", "en": "You cheeky brat! Watch how you talk to me." },
+        { "id": 31, "fa": "دیوونه شدی این چه کاری بود کردی", "en": "Are you crazy? What have you done?" },
+        { "id": 32, "fa": "نگران نباش خودم درستش میکنم", "en": "Don't worry, I'll fix it myself." },
+        { "id": 33, "fa": "خدا بیامرزه بابامو همیشه میگفت", "en": "God rest my father's soul, he always said", "continues": true },
+        { "id": 34, "fa": "آدم باید رو حرفش بمونه", "en": "a man has to keep his word." },
+        { "id": 35, "fa": "اصلاً به تو چه مربوطه", "en": "What's it to you anyway?" },
+        { "id": 36, "fa": "حالا هر چی بیخیالش", "en": "Whatever. Forget it." }
+      ]
+    },
+    {
+      "title": "Reunion",
+      "lines": [
+        { "id": 37, "fa": "مریم دلم برات تنگ شده بود بی معرفت", "en": "Maryam, I missed you! You never call." },
+        { "id": 38, "fa": "قربونت برم منم دلم برات یه ذره شده بود", "en": "Oh, sweetheart, I missed you so much too." },
+        { "id": 39, "fa": "خسته نباشی بیا یه چایی بخور", "en": "You must be tired. Come have some tea." },
+        { "id": 40, "fa": "چشم هر چی شما بگید", "en": "Sure, whatever you say." },
+        { "id": 41, "fa": "سرم خیلی شلوغه بعداً بهت زنگ میزنم", "en": "I'm swamped. I'll call you later." },
+        { "id": 42, "fa": "علی بیا اینجا ببینم", "en": "Ali, come over here." }
+      ]
+    }
+  ]
+}
