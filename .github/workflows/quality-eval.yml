@@ -18,7 +18,7 @@ on:
         description: 'FLEURS sentences in the real-speech clip (0 = skip)'
         default: '25'
   push:
-    branches: ['lab/eval-**']
+    branches: ['eval/**'] # not lab/**: that also starts the NLLB lab
 
 permissions:
   contents: read

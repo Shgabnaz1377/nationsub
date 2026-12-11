@@ -42,7 +42,7 @@ for (const r of rows) {
   if (!wav) continue
   picked.push({ id: r[0], wav, text: r[2] })
 }
-const use = picked.slice(SKIP, SKIP + N)
+const use = picked.slice(SKIP)
 if (!use.length) throw new Error('no FLEURS recordings found under ' + src)
 mkdirSync(out, { recursive: true })
 const tmp = join(out, '.parts')
@@ -58,14 +58,22 @@ const pauses = [0.6, 1.2, 0.4, 2.0, 0.8, 1.5]
 let t = 1.5
 const parts = []
 const cues = []
-use.forEach((u, i) => {
+for (const [i, u] of use.entries()) {
+  if (cues.length >= N) break
   const clean = join(tmp, `${i}.wav`)
   execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-i', u.wav, '-af', 'silenceremove=start_periods=1:start_threshold=-40dB,areverse,silenceremove=start_periods=1:start_threshold=-40dB,areverse', '-ar', String(RATE), '-ac', '1', clean])
-  const d = probe(clean)
+  let d = NaN
+  try {
+    d = probe(clean)
+  } catch {
+    /* an empty file after trimming */
+  }
+  // a recording that is all below -40 dB, or longer than one Whisper input, is skipped
+  if (!Number.isFinite(d) || d < 0.5 || d > 28) continue
   parts.push({ file: clean, at: t })
   cues.push({ id: u.id, start: t, end: t + d, text: u.text })
-  t += d + pauses[i % pauses.length]
-})
+  t += d + pauses[cues.length % pauses.length]
+}
 const total = t + 2
 const inputs = parts.flatMap((p) => ['-i', p.file])
 const filter = `${parts.map((p, i) => `[${i}:a]adelay=${Math.round(p.at * 1000)}:all=1[d${i}]`).join(';')};${parts.map((_, i) => `[d${i}]`).join('')}amix=inputs=${parts.length}:normalize=0:duration=longest,apad=whole_dur=${total.toFixed(3)}[out]`
