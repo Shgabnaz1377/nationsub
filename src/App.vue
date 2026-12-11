@@ -139,6 +139,8 @@ watch(() => tracks.original, () => {
 // ---- models / estimate for the confirm dialog
 const choice = computed(() => whisperChoice(quality.value, caps.value))
 const wantsNllb = computed(() => needsNllb(spoken.value, target.value))
+/** Persian (or unknown) speech with subtitles in another language: the case where the AI path is recommended */
+const aiRecommended = computed(() => (spoken.value === 'fa' || spoken.value === 'auto') && target.value !== 'fa')
 // translators that failed on this computer before (out of memory) are not tried, nor re-downloaded, again
 const AVOID_KEY = 'nationsub:avoidTranslators'
 const avoid = ref<AvoidList>((() => { try { return JSON.parse(localStorage.getItem(AVOID_KEY) ?? '{}') as AvoidList } catch { return {} } })())
@@ -734,11 +736,16 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
           <small class="hint" data-test="webgpu-tip">{{ t('webgpuTip') }}</small>
         </details>
 
-        <fieldset v-if="wantsNllb" class="ai" data-test="ai">
+        <fieldset v-if="wantsNllb" class="ai" :class="{ recommended: aiRecommended }" data-test="ai">
+          <p v-if="aiRecommended" class="ai-badge" data-test="ai-recommended">⭐ {{ t('aiRecommended') }}</p>
           <label class="check">
             <input v-model="ai.enabled" type="checkbox" data-test="ai-toggle" />
             <span>{{ t('aiToggle') }}<small class="hint"> {{ t('aiToggleHint') }}</small></span>
           </label>
+          <ul v-if="aiRecommended && !ai.enabled" class="ai-choice" data-test="ai-choice">
+            <li><strong>{{ t('aiChoiceLocalTitle') }}</strong> {{ t('aiChoiceLocal') }}</li>
+            <li><strong>{{ t('aiChoiceAiTitle') }}</strong> {{ t('aiChoiceAi') }}</li>
+          </ul>
           <template v-if="ai.enabled">
             <div class="consent" data-test="ai-consent" role="note">
               <strong>{{ t('aiConsentTitle') }}</strong>

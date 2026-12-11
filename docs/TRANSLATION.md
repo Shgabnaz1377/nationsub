@@ -210,3 +210,34 @@ Every message ends with Google's own text ("Details: …"), so the real reason i
 - Daily limit → a plain notice, then *Translate again with AI* with another model finishes every line while Whisper's window count stays the same.
 
 **Still not tested here:** real Gemini/Claude calls (no keys in the cloud, on purpose).
+
+## 7. v1.8: the licence question (NLLB is non-commercial)
+
+Every on-device translation uses NLLB-200 600M, which is **CC BY-NC 4.0** (non-commercial only). Permissively licensed
+alternatives that transformers.js can load today, measured on the same 42-line colloquial fixture with the same v1.4
+preparation (colloquial → written Persian, idioms as meaning, names, whole sentences, one piece per call), CPU, q8,
+GitHub runner ([Translation lab run 48812370773](https://github.com/Shgabnaz1377/nationsub/actions/runs/48812370773)):
+
+| model | licence | size (q8) | chrF (pooled) | mean line chrF | time for 42 lines | example (#11 «داداش دمت گرم خیلی آقایی», ref. "Thanks, bro. You're the best.") |
+|---|---|---|---|---|---|---|
+| NLLB-200 distilled 600M (`Xenova/nllb-200-distilled-600M`), **current default** | CC BY-NC 4.0 | ~0.9 GB | **55.6** | 44.4 | 40 s | Thank you, brother. That was great. You're so good. |
+| M2M100 418M (`Xenova/m2m100_418M`, Meta) | MIT | ~0.5 GB | 42.3 | 30.9 | 27 s | Brother thanks, Great you are very good. |
+| OPUS-MT mul→en (`Xenova/opus-mt-mul-en`, Helsinki-NLP) | Apache-2.0 | ~0.08 GB | 40.2 | 20.8 | 7 s | The brother of Meon, You were exalted with glory. … |
+| TranslateGemma 4B q4 (opt-in "Best", WebGPU) — from section 5 | Gemma Terms of Use (commercial use allowed, with a prohibited-use policy) | ~3.0 GB | 52.7 | 40.6 | 562 s | Thank you, brother. You're really good. |
+
+(NLLB's 55.6 here vs 55.5 in section 5: the v1.8 additions to `idioms.ts` and `glossary.ts` are general Persian, not
+fixture lines, and change the fixture score by 0.1, which is noise.)
+
+Reading it:
+- **No permissive model that runs in the browser today comes close to NLLB** on colloquial Persian. M2M100 loses 13
+  chrF points and garbles idioms; OPUS-MT mul→en was trained largely on religious text and answers like a Bible.
+- **TranslateGemma** is the only alternative of similar quality (fewer wrong-meaning lines than NLLB in section 5, a
+  slightly lower chrF), and its terms allow commercial use, but it needs WebGPU and a 3 GB download, so it cannot be
+  the default for every computer.
+- **The AI path** (Gemini/Claude, opt-in) has no model licence issue on the user's side; it is the user's own account.
+- Not measured: `Helsinki-NLP/opus-mt-tc-bible-big-iir-en` (Apache-2.0, needs an ONNX conversion; also partly
+  Bible-trained), `Helsinki-NLP/opus-mt-tc-big-fa-itc` (CC BY 4.0, fa→Italian; needs conversion), MADLAD-400 3B
+  (Apache-2.0, too big for a browser translator next to Whisper).
+
+**Decision for the owner (not changed):** keep NLLB as the default (better, but NationSub must stay non-commercial),
+or move the default to a permissive model and accept clearly worse on-device English. Nothing was switched.
