@@ -1,0 +1,68 @@
+name: Quality harness (manual)
+
+# Runs `npm run eval` (the REAL app, real models, headless Chromium) on test clips that are built here and never
+# committed: synthetic Persian (espeak-ng, exact timing, from tests/fixtures/fa-colloquial.json), the same with music
+# and noise under it, and real read Persian speech from Google FLEURS (fa_ir test, CC BY 4.0) with FLEURS' parallel
+# English as the translation reference. The runner has no GPU: this is the WASM path ("Better" = whisper-small).
+# Real film clips are run by the owner on her own computer (docs/eval/baseline.md).
+on:
+  workflow_dispatch:
+    inputs:
+      quality:
+        description: 'better or fast'
+        default: 'better'
+      target:
+        description: 'subtitle language (en = transcribe + translate, fa = transcript only)'
+        default: 'en'
+      fleurs:
+        description: 'FLEURS sentences in the real-speech clip (0 = skip)'
+        default: '25'
+  push:
+    branches: ['lab/eval-**']
+
+permissions:
+  contents: read
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: sudo apt-get update && sudo apt-get install -y espeak-ng ffmpeg
+      - run: npx playwright install --with-deps chromium
+      - name: Build the test clips (not committed)
+        run: |
+          mkdir -p "$RUNNER_TEMP/clips"
+          node scripts/eval/make-synthetic.mjs "$RUNNER_TEMP/clips/synthetic-clean"
+          node scripts/eval/make-synthetic.mjs "$RUNNER_TEMP/clips/synthetic-music-noise" --music --noise
+          N='${{ inputs.fleurs || '25' }}'
+          if [ "$N" != "0" ]; then
+            F="$RUNNER_TEMP/fleurs"; mkdir -p "$F/audio/test"
+            HF=https://huggingface.co/datasets/google/fleurs/resolve/main/data
+            if curl -fsSL -o "$F/test.tsv" $HF/fa_ir/test.tsv && curl -fsSL -o "$F/en.tsv" $HF/en_us/test.tsv && curl -fsSL $HF/fa_ir/audio/test.tar.gz | tar -xz -C "$F/audio"; then
+              ls "$F/audio" | head; [ -d "$F/audio/test" ] || mv "$F"/audio/*/ "$F/audio/test" 2>/dev/null || true
+              node scripts/eval/make-fleurs.mjs "$F" "$RUNNER_TEMP/clips/fleurs-fa-read" --n "$N" --en "$F/en.tsv"
+            else
+              echo "::warning::FLEURS could not be downloaded; only the synthetic clips are scored"
+            fi
+          fi
+      - name: Run the harness
+        run: npm run eval -- "$RUNNER_TEMP/clips" --quality '${{ inputs.quality || 'better' }}' --target '${{ inputs.target || 'en' }}' --device wasm --label "${GITHUB_REF_NAME}@${GITHUB_SHA::7} (GitHub runner, CPU)"
+      - if: always()
+        run: |
+          for f in "$RUNNER_TEMP"/clips/*/report.out.*.srt; do echo "::group::$f"; cat "$f"; echo "::endgroup::"; done
+          cat "$RUNNER_TEMP/clips/report.json" || true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quality-report
+          path: |
+            ${{ runner.temp }}/clips/**/report*.json
+            ${{ runner.temp }}/clips/**/report*.md
+            ${{ runner.temp }}/clips/**/report.out.*.srt

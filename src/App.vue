@@ -448,7 +448,9 @@ function noSpeechMessage(s: { read: number; silent: number; empty: number; withT
 
 function onEvent(e: WorkerEvent) {
   switch (e.type) {
-    case 'device': device.value = e.device; break
+    // which models really ran: read by the quality harness (scripts/eval), harmless otherwise
+    case 'device': device.value = e.device; if (e.model) document.documentElement.dataset.speechModel = e.model; break
+    case 'translatorReady': document.documentElement.dataset.translatorModel = e.model; break
     case 'stage': stage.value = e.stage; break
     case 'file': files[e.file] = { loaded: e.loaded, total: e.total, done: e.done }; break
     case 'translatorFallback':
@@ -757,7 +759,7 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
               </ol>
               <button class="ghost cancel" data-test="cancel" @click="cancel">{{ t('cancel') }}</button>
             </div>
-            <p v-if="device" class="hint extra">{{ t('device', { d: t(device) }) }} · {{ t('keepOpen') }}</p>
+            <p v-if="device" class="hint extra" data-test="device-used" :data-device="device">{{ t('device', { d: t(device) }) }} · {{ t('keepOpen') }}</p>
             <p class="hint" data-test="keep-front">{{ t('keepFront') }}</p>
             <p v-if="wasHidden" class="notice warn" role="status" data-test="was-hidden">{{ t('wasHidden') }}</p>
             <p v-if="aiOn && aiProgress" class="hint" data-test="ai-progress">{{ aiProgress }}</p>

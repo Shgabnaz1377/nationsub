@@ -195,3 +195,27 @@ describe('putting the archive back online (restore layout)', () => {
     expect(r.problems.join('\n')).toMatch(/bad\.bin sha256 mismatch/)
   })
 })
+
+describe('pinned revisions on every request', () => {
+  const models = [{ id: 'onnx-community/whisper-base', revision: 'abc123' }]
+  it('rewrites resolve/main to the pinned commit for a model in the manifest', async () => {
+    const { pinRevisionUrl } = await import('../src/lib/mirror')
+    expect(pinRevisionUrl('https://huggingface.co/onnx-community/whisper-base/resolve/main/config.json', models)).toBe('https://huggingface.co/onnx-community/whisper-base/resolve/abc123/config.json')
+    expect(pinRevisionUrl('https://mirror.example.org/m/onnx-community/whisper-base/resolve/main/onnx/x.onnx', models)).toBe('https://mirror.example.org/m/onnx-community/whisper-base/resolve/abc123/onnx/x.onnx')
+  })
+  it('leaves other models, other revisions and other URLs alone', async () => {
+    const { pinRevisionUrl } = await import('../src/lib/mirror')
+    for (const u of ['https://huggingface.co/someone/else/resolve/main/config.json', 'https://huggingface.co/onnx-community/whisper-base/resolve/abc123/config.json', 'https://example.org/a.json'])
+      expect(pinRevisionUrl(u, models)).toBe(u)
+  })
+  it('every manifest model resolves to its own revision, and the fetch wrapper passes the rewritten URL on', async () => {
+    const { pinnedFetch, pinRevisionUrl } = await import('../src/lib/mirror')
+    for (const m of MIRROR_MODELS) expect(pinRevisionUrl(`https://huggingface.co/${m.id}/resolve/main/config.json`)).toBe(`https://huggingface.co/${m.id}/resolve/${m.revision}/config.json`)
+    const seen: string[] = []
+    const f = pinnedFetch((async (u: RequestInfo | URL) => { seen.push(String(u)); return new Response('') }) as typeof fetch)
+    const m = MIRROR_MODELS[0]!
+    await f(`https://huggingface.co/${m.id}/resolve/main/config.json`)
+    await f(new URL(`https://huggingface.co/${m.id}/resolve/main/tokenizer.json`))
+    expect(seen).toEqual([`https://huggingface.co/${m.id}/resolve/${m.revision}/config.json`, `https://huggingface.co/${m.id}/resolve/${m.revision}/tokenizer.json`])
+  })
+})

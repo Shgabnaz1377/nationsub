@@ -54,7 +54,10 @@ export interface TranslateRequest {
 export type TranslatorRequest = TranslatorStart | TranslateRequest
 
 export type WorkerEvent =
-  | { type: 'device'; device: 'webgpu' | 'wasm' }
+  /** model = the speech model in use (id and precision), for the quality harness */
+  | { type: 'device'; device: 'webgpu' | 'wasm'; model?: string }
+  /** the translator that started (id, precision, device), for the quality harness */
+  | { type: 'translatorReady'; model: string }
   | { type: 'stage'; stage: Stage }
   | { type: 'file'; file: string; loaded: number; total: number; done: boolean }
   | { type: 'ready' }

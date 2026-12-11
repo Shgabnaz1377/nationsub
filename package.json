@@ -14,7 +14,8 @@
     "mirror:manifest": "node --experimental-strip-types scripts/make-mirror-manifest.ts",
     "mirror:restore": "node scripts/restore-layout.mjs",
     "vlc-pack": "node --experimental-strip-types scripts/make-vlc-pack.ts",
-    "lab:translate": "vitest run --config scripts/lab/vitest.config.ts"
+    "lab:translate": "vitest run --config scripts/lab/vitest.config.ts",
+    "eval": "node --experimental-strip-types --no-warnings scripts/eval/run.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.18.0",
