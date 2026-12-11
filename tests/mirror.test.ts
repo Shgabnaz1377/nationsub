@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { bestTranslatorAvailable, translatorPlan, whisperChoice, type DeviceCaps, type Quality, type Translator } from '../src/lib/config'
 import { MIRROR_MODELS, revisionOf } from '../src/lib/mirror'
+import { VAD_MODEL } from '../src/lib/vad'
 // @ts-expect-error plain ESM helper without types (also used by the Action scripts)
 import { MAX_ASSET_BYTES, alreadyMirrored, assetName, downloadVerified, hubUrl, pathOfAsset, releaseNotes, selectTags } from '../scripts/lib/mirror-lib.mjs'
 import { createHash } from 'node:crypto'
@@ -32,12 +33,19 @@ function appRequests() {
   }
   return out
 }
+/** the speech detector, loaded with every run */
+const isVad = (id: string) => id === VAD_MODEL.id
 const bases = (id: string) => (id.includes('translategemma') ? ['model'] : ['encoder_model', 'decoder_model_merged'])
 
 describe('mirror manifest matches what the app requests', () => {
   it('has every model the app can load, and nothing else', () => {
-    const ids = new Set(appRequests().map((r) => r.id))
+    const ids = new Set([...appRequests().map((r) => r.id), VAD_MODEL.id])
     expect(new Set(MIRROR_MODELS.map((m) => m.id))).toEqual(ids)
+  })
+  it('pins the speech detector: exactly the one ONNX file the worker loads (no config/tokenizer: the app passes the config)', () => {
+    const v = MIRROR_MODELS.find((m) => isVad(m.id))!
+    expect(v.files.map((f) => f.path)).toEqual([VAD_MODEL.file])
+    expect(v.totalBytes / 1e6).toBeCloseTo(VAD_MODEL.approxMB, 0)
   })
   it('contains every ONNX file for every dtype/device combination (regenerate with `npm run mirror:manifest` if config.ts changed)', () => {
     for (const r of appRequests()) {
