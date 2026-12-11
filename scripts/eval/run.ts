@@ -149,8 +149,10 @@ const LOCAL = process.env.NATIONSUB_MODELS ? resolve(process.env.NATIONSUB_MODEL
 await context.route(/^https:\/\/huggingface\.co\/.+\/resolve\//, async (route) => {
   const url = new URL(route.request().url())
   const m = url.pathname.match(/^\/(.+?\/.+?)\/resolve\/([^/]+)\/(.+)$/)
+  // a real download, not the 1-byte size probe transformers.js sends (Range: bytes=0-0)
+  const probe = /bytes=0-0/.test(route.request().headers()['range'] ?? '')
   if (!LOCAL || !m) {
-    downloads++
+    if (!probe) downloads++
     return route.continue()
   }
   const [, id, rev, file] = m
