@@ -5,6 +5,22 @@
  */
 export const MODEL_HOST = 'https://huggingface.co/'
 
+/**
+ * An optional mirror of the same files (`npm run mirror:restore` layout, e.g. on Cloudflare R2; README "Model mirror").
+ * Set at build time from the repository variable MODEL_MIRROR (deploy workflow → VITE_MODEL_MIRROR); empty = none.
+ * VITE_MODEL_MIRROR_FIRST=0 tries Hugging Face first. Every file is checked against its sha256 whichever host sends it.
+ */
+const viteEnv = ((import.meta as unknown as { env?: Record<string, string | undefined> }).env ?? {}) as Record<string, string | undefined>
+export const MODEL_MIRROR = (viteEnv.VITE_MODEL_MIRROR ?? '').trim()
+
+/** The hosts to try, in order. A mirror must end with a slash (one is added). */
+export function modelHosts(hf = MODEL_HOST, mirror = MODEL_MIRROR, mirrorFirst = viteEnv.VITE_MODEL_MIRROR_FIRST !== '0'): string[] {
+  if (!mirror) return [hf]
+  const m = mirror.endsWith('/') ? mirror : mirror + '/'
+  return mirrorFirst ? [m, hf] : [hf, m]
+}
+export const MODEL_HOSTS = modelHosts()
+
 export type Quality = 'fast' | 'better'
 
 /** Persian (or an unknown language that may be Persian) needs the stronger model: Fast is weak there. */

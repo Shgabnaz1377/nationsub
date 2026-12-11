@@ -1,6 +1,8 @@
 /** Strings added in v1.5 (timing tools, speech detector, quality harness). They override same-named keys in i18n.ts. */
 export const timingStrings: Record<'en' | 'it' | 'fa', Record<string, string>> = {
   en: {
+    modelHost: 'Models from {h}',
+    modelHostFailed: 'not reachable: {f}',
     onlyCheck: 'Show only cues to check ({n})',
     check_noSpeech: 'no speech heard here',
     check_tooFast: 'too fast to read',
@@ -28,6 +30,8 @@ export const timingStrings: Record<'en' | 'it' | 'fa', Record<string, string>> =
     syncKeys: 'Keys: [ sets the start of the selected cue to the video’s time, ] sets its end.',
   },
   it: {
+    modelHost: 'Modelli da {h}',
+    modelHostFailed: 'non raggiungibile: {f}',
     onlyCheck: 'Mostra solo i sottotitoli da controllare ({n})',
     check_noSpeech: 'qui non si sente parlare',
     check_tooFast: 'troppo veloce da leggere',
@@ -55,6 +59,8 @@ export const timingStrings: Record<'en' | 'it' | 'fa', Record<string, string>> =
     syncKeys: 'Tasti: [ mette l’inizio del sottotitolo scelto al tempo del video, ] la fine.',
   },
   fa: {
+    modelHost: 'مدل‌ها از {h}',
+    modelHostFailed: 'در دسترس نبود: {f}',
     onlyCheck: 'فقط زیرنویس‌هایی که باید بررسی شوند ({n})',
     check_noSpeech: 'اینجا صدای حرف زدن شنیده نشد',
     check_tooFast: 'برای خواندن خیلی سریع است',

@@ -2,19 +2,21 @@
 import { AutoModelForCausalLM, AutoTokenizer, env, pipeline } from '@huggingface/transformers'
 import ortWasm from '../../node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.asyncify.wasm?url'
 import ortMjs from '../../node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.asyncify.mjs?url'
-import { MODEL_HOST, type TranslatorChoice } from '../lib/config'
+import { MODEL_HOSTS, type TranslatorChoice } from '../lib/config'
 import { pinnedFetch, revisionOf } from '../lib/mirror'
+import { hostedFetch } from '../lib/hosts'
 import { installModelCache } from '../lib/modelCache'
 import { gemmaTranslate, nllbTranslate, type Translate } from '../lib/translators'
 import type { TranslateRequest, TranslatorRequest, TranslatorStart, WorkerEvent } from '../lib/protocol'
 
-env.remoteHost = MODEL_HOST
+env.remoteHost = MODEL_HOSTS[0]!
 env.allowLocalModels = false
-// every request for a model file goes to its pinned commit, also the few transformers.js sends to `main` (mirror.ts)
-env.fetch = pinnedFetch(env.fetch)
+// every request for a model file goes to its pinned commit, also the few transformers.js sends to `main` (mirror.ts),
+// is tried on the model hosts in order, and is checked against its sha256 (hosts.ts)
 if (env.backends.onnx.wasm) env.backends.onnx.wasm.wasmPaths = { mjs: ortMjs, wasm: ortWasm }
 
 const post = (e: WorkerEvent) => self.postMessage(e)
+env.fetch = pinnedFetch(hostedFetch(env.fetch, MODEL_HOSTS, (h) => post({ type: 'host', ...h })))
 // models are kept in our own, verified cache (see modelCache.ts); a refused write is reported, not hidden
 installModelCache(env, (e) => post({ type: 'cache', status: e.kind, file: e.url.split('/').pop() ?? e.url, bytes: e.bytes, reason: e.kind === 'failed' ? e.reason : undefined }))
 

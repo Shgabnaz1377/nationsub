@@ -63,6 +63,8 @@ export type WorkerEvent =
   | { type: 'device'; device: 'webgpu' | 'wasm'; model?: string }
   /** the translator that started (id, precision, device), for the quality harness */
   | { type: 'translatorReady'; model: string }
+  /** model files come from this host (the first that answered); `failed` = hosts tried before it, with the reason */
+  | { type: 'host'; host: string; failed: Array<{ host: string; reason: string }> }
   /** the speech detector (Silero VAD) loaded, or could not (then the loudness check is used and cue times stay Whisper's) */
   | { type: 'vad'; ok: boolean; reason?: string }
   | { type: 'stage'; stage: Stage }

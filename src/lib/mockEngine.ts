@@ -54,6 +54,7 @@ export function createMockEngine(): Engine {
       cfg = { spoken: req.spoken === 'auto' ? (unsure ? (req.fallbackSpoken ?? 'en') : 'en') : req.spoken }
       const emit = (emitEvent = (e: WorkerEvent) => onEvent(e))
       emit({ type: 'device', device: 'wasm' })
+      emit({ type: 'host', host: 'https://huggingface.co/', failed: [] })
       emit({ type: 'stage', stage: 'loading' })
       await later(100, () => emit({ type: 'file', file: 'mock.onnx', loaded: 50, total: 100, done: false }))
       await later(900, () => emit({ type: 'file', file: 'mock.onnx', loaded: 100, total: 100, done: true }))
