@@ -56,7 +56,7 @@ How to read it:
 - The speed column is wall time on 4 runner cores. (The "incl. download" note in that run's raw report was a harness
   bug: it counted transformers.js' 1-byte size probes as downloads. Fixed; the models were loaded by the warm-up.)
 
-### 2c. After the v1.5 timing work (VAD, cues on speech, subtitle rules, hallucination filter)
+### 2b. After the v1.5 timing work (VAD, cues on speech, subtitle rules, hallucination filter)
 
 Same workflow, same three clips (the noise seed was fixed before both of these runs, so the clips are identical):
 before = `main` v1.4.2 ([run 48804889316](https://github.com/Shgabnaz1377/nationsub/actions/runs/48804889316)),
@@ -83,7 +83,7 @@ The brief's target (≥ 85% of cue starts within 500 ms) is met on the two synth
 single subtitle lines like a film's. It is **not yet shown on real film clips**: overlapping speakers, music and
 whispering are exactly where the speech detector can be wrong.
 
-### 2b. Laptop with WebGPU (large-v3-turbo), real film clips
+### 2c. Laptop with WebGPU (large-v3-turbo), real film clips
 
 **Not measured yet.** Needs Shabnaz's clips (section 3) and her laptop (section 4). Until then, no claim about real
 films is made anywhere in the docs.
