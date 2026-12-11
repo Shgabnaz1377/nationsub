@@ -16,6 +16,9 @@ import { SubtitleJob, type Progress, type Tracks } from './lib/job'
 import { openAudioSource } from './lib/source'
 import { resumeKey, resumeStore, type ResumeRecord } from './lib/resumeStore'
 import { HOP_S } from './lib/windows'
+import { applyMap, scaleOf, shiftCues, syncLine, type SyncPoint } from './lib/sync'
+import { VAD_MODEL } from './lib/vad'
+import { MIRROR_MODELS } from './lib/mirror'
 import { resolveRange } from './lib/range'
 import type { WorkerEvent } from './lib/protocol'
 import { LEGACY_CACHE_NAME, MODEL_CACHE_NAME } from './lib/modelCache'
@@ -235,7 +238,9 @@ const rangeResult = computed(() => resolveRange(rangeFrom.value, rangeTo.value, 
 const range = computed(() => (rangeResult.value.ok ? rangeResult.value.range : null))
 const rangeError = computed(() => (rangeResult.value.ok ? '' : t(({ format: 'errRangeFormat', order: 'errRangeOrder', beyond: 'errRangeBeyond' } as const)[rangeResult.value.error])))
 const rangeLength = computed(() => (range.value ? range.value.to - range.value.from : (probe.value?.duration ?? 0)))
-const totalMb = computed(() => modelList.value.reduce((s, m) => s + m.mb, 0))
+/** The speech detector (Silero VAD) is tiny and always downloaded with the speech model: listed, not confirmed separately. */
+const vadMb = Math.round((MIRROR_MODELS.find((m) => m.id === VAD_MODEL.id)?.totalBytes ?? VAD_MODEL.approxMB * 1e6) / 1e5) / 10
+const totalMb = computed(() => Math.round(modelList.value.reduce((s, m) => s + m.mb, 0) + vadMb))
 const confirmedKey = (id: string) => `nationsub:downloaded:${id}`
 /** The "downloaded" flag is only believed if the files are really in the browser cache (flags alone were wrong once). */
 async function allConfirmed() {
@@ -451,6 +456,7 @@ function onEvent(e: WorkerEvent) {
     // which models really ran: read by the quality harness (scripts/eval), harmless otherwise
     case 'device': device.value = e.device; if (e.model) document.documentElement.dataset.speechModel = e.model; break
     case 'translatorReady': document.documentElement.dataset.translatorModel = e.model; break
+    case 'vad': document.documentElement.dataset.vad = e.ok ? VAD_MODEL.id : `unavailable: ${e.reason ?? ''}`; break
     case 'stage': stage.value = e.stage; break
     case 'file': files[e.file] = { loaded: e.loaded, total: e.total, done: e.done }; break
     case 'translatorFallback':
@@ -548,9 +554,64 @@ function editTime(c: Cue, field: 'start' | 'end', ev: Event) {
   const v = parseFloat((ev.target as HTMLInputElement).value)
   if (!Number.isFinite(v) || v < 0) return
   c[field] = Math.round(v * 1000) / 1000
+  fixOverlaps()
+}
+function fixOverlaps() {
   const fixed = resolveOverlaps(committed.value)
   committed.value.splice(0, committed.value.length, ...fixed)
 }
+
+// ---- timing tools (src/lib/sync.ts): shift, two-point sync, [ and ] keys ----
+const selectedId = ref<number | null>(null)
+const selected = computed(() => committed.value.find((c) => c.id === selectedId.value) ?? null)
+const shiftMs = ref(500)
+const syncPoints = ref<SyncPoint[]>([])
+const syncNote = ref('')
+function pick(c: Cue) {
+  seek(c)
+  if (!c.pending) selectedId.value = c.id
+}
+function shift(fromSelected: boolean) {
+  if (!Number.isFinite(shiftMs.value) || !shiftMs.value) return
+  if (fromSelected && !selected.value) return
+  shiftCues(committed.value, shiftMs.value, fromSelected ? selected.value!.id : undefined)
+  fixOverlaps()
+}
+function markSync() {
+  if (!selected.value || !video.value) return
+  const p = { was: selected.value.start, now: Math.round(video.value.currentTime * 1000) / 1000 }
+  syncPoints.value = [...syncPoints.value.filter((x) => Math.abs(x.was - p.was) > 0.001), p].slice(-2)
+  syncNote.value = ''
+}
+function applySync() {
+  const [a, b] = syncPoints.value
+  const f = a && b ? syncLine(a, b) : null
+  if (!f) { syncNote.value = t('syncBadPoints'); return }
+  applyMap(committed.value, f)
+  fixOverlaps()
+  syncNote.value = t('syncDone', { s: (scaleOf(a!, b!) ?? 1).toFixed(5) })
+  syncPoints.value = []
+}
+/** [ = start of the selected cue at the video's time, ] = its end (not while typing in a field) */
+function onKey(e: KeyboardEvent) {
+  if (e.key !== '[' && e.key !== ']') return
+  const el = e.target as HTMLElement | null
+  if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return
+  const c = selected.value
+  if (!c || !video.value) return
+  const now = Math.round(video.value.currentTime * 1000) / 1000
+  if (e.key === '[') {
+    c.start = now
+    if (c.end <= now) c.end = Math.round((now + 1) * 1000) / 1000
+  } else {
+    if (now <= c.start) return
+    c.end = now
+  }
+  e.preventDefault()
+  fixOverlaps()
+}
+onMounted(() => window.addEventListener('keydown', onKey))
+onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 
 function save(ext: 'srt' | 'vtt') {
   const body = ext === 'srt' ? toSrt(shownCues.value, viewRtl.value) : toVtt(shownCues.value, viewRtl.value)
@@ -731,6 +792,7 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
             <p>{{ t('confirmBody') }}</p>
             <ul>
               <li v-for="m in modelList" :key="m.name"><code>{{ m.name }}</code> · ~{{ m.mb }} MB</li>
+              <li data-test="vad-model"><code>{{ VAD_MODEL.id }}</code> · ~{{ vadMb }} MB · {{ t('vadModel') }}</li>
             </ul>
             <p v-if="wantsNllb && !aiOn" class="hint">{{ t('confirmNllb') }}</p>
             <p v-if="aiOn" class="hint" data-test="ai-no-download">{{ t('aiNoDownload') }}</p>
@@ -851,8 +913,28 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
           </div>
           <div class="editor">
             <p class="hint">{{ t('editHint') }}</p>
+            <details class="sync card" data-test="sync-tools">
+              <summary>{{ t('syncTitle') }}</summary>
+              <p class="hint" data-test="sync-selected">{{ selected ? t('syncSelected', { n: committed.indexOf(selected) + 1, t: formatClock(selected.start) }) : t('syncSelectFirst') }}</p>
+              <div class="sync-row">
+                <label>{{ t('syncShiftLabel') }}
+                  <input v-model.number="shiftMs" type="number" step="100" inputmode="numeric" dir="ltr" data-test="shift-ms" />
+                </label>
+                <button class="ghost" data-test="shift-all" @click="shift(false)">{{ t('syncShiftAll') }}</button>
+                <button class="ghost" data-test="shift-from" :disabled="!selected" @click="shift(true)">{{ t('syncShiftFrom') }}</button>
+              </div>
+              <p class="hint"><strong>{{ t('syncTwoTitle') }}</strong> {{ t('syncTwoHelp') }}</p>
+              <div class="sync-row">
+                <button class="ghost" data-test="sync-mark" :disabled="!selected" @click="markSync">{{ t('syncMark', { t: formatClock(currentTime) }) }}</button>
+                <button class="ghost" data-test="sync-apply" :disabled="syncPoints.length < 2" @click="applySync">{{ t('syncApply') }}</button>
+                <button v-if="syncPoints.length" class="ghost" data-test="sync-clear" @click="syncPoints = []">{{ t('syncClear') }}</button>
+              </div>
+              <p v-for="(p, i) in syncPoints" :key="i" class="hint" dir="ltr" data-test="sync-point">{{ t('syncPoint', { n: i + 1, a: p.was.toFixed(3), b: p.now.toFixed(3) }) }}</p>
+              <p v-if="syncNote" class="hint" role="status" data-test="sync-note">{{ syncNote }}</p>
+              <p class="hint">{{ t('syncKeys') }}</p>
+            </details>
             <div class="rows" data-test="rows">
-              <div v-for="c in cues" :key="(c.pending ? 'p' : 'c') + c.id" class="row" :class="{ active: isActive(c), pending: c.pending }" data-test="row" :title="c.pending ? t('stillFinishing') : ''" @click="seek(c)">
+              <div v-for="c in cues" :key="(c.pending ? 'p' : 'c') + c.id" class="row" :class="{ active: isActive(c), pending: c.pending, selected: !c.pending && c.id === selectedId }" data-test="row" :title="c.pending ? t('stillFinishing') : ''" @click="pick(c)" @focusin="!c.pending && (selectedId = c.id)">
                 <div class="times" dir="ltr">
                   <input type="number" step="0.1" min="0" inputmode="decimal" :value="c.start" :disabled="c.pending" :aria-label="t('start')" @click.stop @change="editTime(c, 'start', $event)" />
                   <span aria-hidden="true">→</span>

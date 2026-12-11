@@ -35,6 +35,10 @@ for (const caps of CAPS) {
   }
 }
 
+/** Silero VAD: loaded with every run, one file (same id and file as VAD_MODEL in src/lib/vad.ts; tests/mirror.test.ts checks) */
+export const VAD = { id: 'onnx-community/silero-vad', file: 'onnx/model.onnx' }
+uses.push({ id: VAD.id, dtype: 'fp32', device: 'wasm', label: 'speech detector, every run' })
+
 /** the original models the converted ONNX repos were made from (for attribution and licences) */
 const UPSTREAM: Record<string, { name: string; by: string; repo: string; source: string; notice: string }> = {
   'onnx-community/whisper-base': {
@@ -48,6 +52,10 @@ const UPSTREAM: Record<string, { name: string; by: string; repo: string; source:
   'onnx-community/whisper-large-v3-turbo': {
     name: 'Whisper large-v3-turbo', by: 'OpenAI', repo: 'openai/whisper-large-v3-turbo', source: 'https://github.com/openai/whisper',
     notice: 'Copyright (c) 2022 OpenAI. Released under the MIT License (Hugging Face model card: mit). Permissive: keep this notice.',
+  },
+  'onnx-community/silero-vad': {
+    name: 'Silero VAD v5', by: 'Silero Team', repo: 'snakers4/silero-vad', source: 'https://github.com/snakers4/silero-vad',
+    notice: 'Copyright (c) 2020-present Silero Team. Released under the MIT License (github.com/snakers4/silero-vad). Permissive: keep this notice. ONNX files published by the onnx-community (Hub licence tag: mit).',
   },
   'Xenova/nllb-200-distilled-600M': {
     name: 'NLLB-200 distilled 600M', by: 'Meta AI (FAIR), No Language Left Behind team', repo: 'facebook/nllb-200-distilled-600M', source: 'https://github.com/facebookresearch/fairseq/tree/nllb',
@@ -89,6 +97,10 @@ for (const id of ids) {
     want.set(p, [...(want.get(p) ?? []), label])
   }
   for (const u of uses.filter((x) => x.id === id)) {
+    if (id === VAD.id) {
+      add(VAD.file, u.label) // no config or tokenizer: the app passes the config itself
+      continue
+    }
     for (const f of ['config.json', 'generation_config.json', 'tokenizer.json', 'tokenizer_config.json']) add(f, u.label)
     if (id.includes('whisper')) add('preprocessor_config.json', u.label)
     if (id.includes('translategemma')) add('chat_template.jinja', u.label) // chat template for apply_chat_template
@@ -107,7 +119,8 @@ for (const id of ids) {
     files.push({ path, size: s.size, sha256, asset: path.replace(/\//g, '__'), usedBy: [...new Set(labels)] })
   }
   const up = UPSTREAM[id]!
-  const upInfo = await json(`${HF}/api/models/${up.repo}`)
+  // the VAD's upstream is a GitHub repository, not a Hub model
+  const upInfo = id === VAD.id ? { cardData: { license: 'mit' } } : await json(`${HF}/api/models/${up.repo}`)
   models.push({
     id,
     tag: tagOf(id),

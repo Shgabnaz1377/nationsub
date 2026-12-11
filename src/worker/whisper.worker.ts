@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import { env, pipeline, Tensor } from '@huggingface/transformers'
+import { AutoModel, env, pipeline, Tensor } from '@huggingface/transformers'
 import ortWasm from '../../node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.asyncify.wasm?url'
 import ortMjs from '../../node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.asyncify.mjs?url'
 import { MODEL_HOST, SAMPLE_RATE, whisperChoice, type WhisperChoice } from '../lib/config'
@@ -8,7 +8,9 @@ import { pinnedFetch, revisionOf } from '../lib/mirror'
 import { installModelCache } from '../lib/modelCache'
 import { LANGUAGES, toWhisper } from '../lib/languages'
 import type { StartRequest, WindowRequest, WorkerEvent, WorkerRequest } from '../lib/protocol'
-import { keepChunks, shiftChunks } from '../lib/windows'
+import { isSilent, keepChunks, shiftChunks } from '../lib/windows'
+import { detectSpeech, hasSpeechIn, VAD_MODEL, type VadModel } from '../lib/vad'
+import type { SpeechRegion } from '../lib/timing'
 import type { RawChunk } from '../lib/segments'
 
 env.remoteHost = MODEL_HOST
@@ -105,17 +107,48 @@ async function transcribe(asr: Awaited<ReturnType<typeof loadWhisper>>, audio: F
 let cfg: StartRequest | null = null
 let spoken = 'en'
 let asr: Awaited<ReturnType<typeof loadWhisper>> | null = null
+let vad: VadModel | null = null
+
+/** Silero VAD (2.2 MB, CPU). A failure is reported and the loudness check takes over: never fatal. */
+async function loadVad() {
+  try {
+    const model: any = await AutoModel.from_pretrained(VAD_MODEL.id, { config: { model_type: 'custom' } as any, dtype: 'fp32', device: 'wasm', revision: revisionOf(VAD_MODEL.id), progress_callback: progressCb }) // eslint-disable-line @typescript-eslint/no-explicit-any
+    vad = (feeds) => model(feeds)
+    post({ type: 'vad', ok: true })
+  } catch (e) {
+    vad = null
+    post({ type: 'vad', ok: false, reason: e instanceof Error ? e.message : String(e) })
+  }
+}
+
+const tensor = (type: 'float32' | 'int64', data: Float32Array | BigInt64Array, dims: number[]) => new Tensor(type, data, dims)
 
 async function start(req: StartRequest) {
   cfg = req
   spoken = req.spoken
   post({ type: 'stage', stage: 'loading' })
   asr = await loadWhisper(req.quality)
+  await loadVad()
   post({ type: 'ready' })
 }
 
 async function doWindow(w: WindowRequest) {
   if (!cfg || !asr) throw new Error('worker not started')
+  // Is anyone speaking in this window's own part? (VAD; the loudness check when the VAD could not load)
+  let speech: SpeechRegion[] | null = null
+  if (vad) {
+    try {
+      speech = await detectSpeech(vad, tensor, w.audio, w.audioFrom)
+    } catch (e) {
+      vad = null
+      post({ type: 'vad', ok: false, reason: e instanceof Error ? e.message : String(e) })
+    }
+  }
+  const noSpeech = speech ? !hasSpeechIn(speech, w.keepFrom, w.keepTo) : isSilent(w.audio)
+  if (noSpeech) {
+    post({ type: 'windowResult', index: w.index, spoken, original: [], speech, noSpeech: true })
+    return
+  }
   if (spoken === 'auto') {
     // first window that really has sound decides the language
     const d = await detectLanguage(asr, w.audio)
@@ -127,7 +160,7 @@ async function doWindow(w: WindowRequest) {
   post({ type: 'stage', stage: 'listening' })
   const original = keepChunks(shiftChunks(await transcribe(asr, w.audio, spoken), w.audioFrom), w.keepFrom, w.keepTo)
 
-  post({ type: 'windowResult', index: w.index, spoken, original })
+  post({ type: 'windowResult', index: w.index, spoken, original, speech })
 }
 
 self.onmessage = (e: MessageEvent<WorkerRequest>) => {

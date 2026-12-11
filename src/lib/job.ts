@@ -13,7 +13,8 @@ import { translateCueBatch } from './cueTranslate'
 import type { ContextLine } from './contextPlan'
 import type { NameEntry } from './onDevice'
 import { AiFatal, lineCost, type AiState, type AiSubtitler } from './ai/subtitler'
-import { HOP_S, isSilent, windowCount } from './windows'
+import { HOP_S, windowCount } from './windows'
+import { maxCpsFor, mergeRegions, retimeCues, type SpeechRegion } from './timing'
 
 export interface Tracks {
   /**
@@ -124,6 +125,12 @@ export class SubtitleJob {
   private aiError: unknown = null
   private aiStopped = false
   private aiDone = 0
+  /** speech regions the VAD found in the windows of this session (pruned behind the last finished cue) */
+  private speech: SpeechRegion[] = []
+  /** film time from which this session has VAD results (cues before it, e.g. from a resumed run, are not snapped) */
+  private vadFrom: number | null = null
+  /** the VAD failed: cue times stay Whisper's */
+  private vadOff = false
   /** the story summary and names the AI found, kept with the film so a later run goes on with them */
   private aiState: AiState | null = null
   /** the AI run of "Translate again with AI", so Cancel can stop it */
@@ -227,15 +234,44 @@ export class SubtitleJob {
     return t.original.slice(start)
   }
 
-  private applyOriginal(r: WindowResult): Cue[] {
+  private applyOriginal(r: WindowResult, audioFrom: number): Cue[] {
     this.spoken = r.spoken
-    const added = this.commit(this.asmO.add(r.original))
+    if (r.speech) {
+      this.vadFrom ??= audioFrom
+      this.speech = mergeRegions([...this.speech, ...r.speech])
+    } else if (r.speech === null) this.vadOff = true
+    const added = this.commit(this.retime(this.asmO.add(r.original)))
     this.refreshTails()
     return added
   }
 
+  /**
+   * Finished cues get their final times: edges on the speech the VAD heard, then the subtitle rules (min/max time,
+   * reading speed, a 2-frame gap, no overlaps). The open cue after them is the limit for the last one.
+   * Cues from before this session's first VAD result (a resumed run) are only checked against the rules.
+   */
+  private retime(cues: Cue[]): Cue[] {
+    if (!cues.length) return cues
+    const prev = this.o.tracks.original[this.o.tracks.original.length - 1]
+    const next = this.asmO.tail()[0]
+    const useVad = !this.vadOff && this.vadFrom !== null
+    const covered = cues.filter((c) => useVad && c.start >= this.vadFrom!)
+    const rest = cues.filter((c) => !covered.includes(c))
+    const opts = { maxCps: maxCpsFor(this.spoken), nextStart: next?.start }
+    const a = retimeCues(rest, null, { ...opts, prevEnd: prev?.end, nextStart: covered[0]?.start ?? next?.start })
+    const b = retimeCues(covered, this.speech, { ...opts, prevEnd: a.cues.at(-1)?.end ?? prev?.end })
+    const out = [...a.cues, ...b.cues]
+    ;[...a.flags, ...b.flags].forEach((f, i) => {
+      if (f.length) out[i]!.flags = f
+    })
+    // what is behind the last finished cue is no longer needed (keeps memory flat for long films)
+    const last = out[out.length - 1]!.end
+    this.speech = this.speech.filter((r) => r.end > last - 30)
+    return out
+  }
+
   private finish(): Cue[] {
-    const added = this.commit(this.asmO.flush())
+    const added = this.commit(this.retime(this.asmO.flush()))
     this.complete = true
     this.refreshTails()
     return added
@@ -477,17 +513,17 @@ export class SubtitleJob {
         const keepFrom = Math.max(w.keepFrom, from)
         const keepTo = Math.min(w.keepTo, to)
         this.stats.read++
-        const skip = isSilent(w.audio) || keepTo <= keepFrom
-        if (skip) this.stats.silent++
+        // outside the chosen range: nothing to do. Whether anyone speaks is decided by the speech worker (VAD).
+        const skip = keepTo <= keepFrom
+        const audioFrom = w.audioFrom
         const result: WindowResult = skip
           ? { index: w.index, spoken: this.spoken, original: [] }
           : await engine.process({ type: 'window', index: w.index, audioFrom: w.audioFrom, audio: w.audio, keepFrom, keepTo })
         if (this.cancelled) return this.stop()
-        if (!skip) {
-          if (result.original.length) this.stats.withText++
-          else this.stats.empty++
-        }
-        const added = this.applyOriginal(result)
+        if (skip || result.noSpeech) this.stats.silent++
+        else if (result.original.length) this.stats.withText++
+        else this.stats.empty++
+        const added = this.applyOriginal(result, audioFrom)
         this.nextWindow = w.index + 1
         if (stats) {
           stats.windows++

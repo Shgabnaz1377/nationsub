@@ -21,6 +21,8 @@ export interface Cue {
    * the two languages can never drift apart. undefined = not translated yet.
    */
   translation?: string
+  /** timing problems found when the cue was finished (timing.ts): no speech under it, too fast to read, too short */
+  flags?: Array<'noSpeech' | 'tooFast' | 'tooShort'>
 }
 
 export interface SegmentOptions {

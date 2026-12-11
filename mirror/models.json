@@ -516,6 +516,32 @@
         }
       ],
       "totalBytes": 5826906689
+    },
+    {
+      "id": "onnx-community/silero-vad",
+      "tag": "models-silero-vad",
+      "revision": "e71cae966052b992a7eca6b17738916ce0eca4ec",
+      "name": "Silero VAD v5",
+      "by": "Silero Team",
+      "upstream": {
+        "repo": "snakers4/silero-vad",
+        "hubLicense": "mit",
+        "source": "https://github.com/snakers4/silero-vad"
+      },
+      "notice": "Copyright (c) 2020-present Silero Team. Released under the MIT License (github.com/snakers4/silero-vad). Permissive: keep this notice. ONNX files published by the onnx-community (Hub licence tag: mit).",
+      "conversionRepoLicense": "mit",
+      "files": [
+        {
+          "path": "onnx/model.onnx",
+          "size": 2243022,
+          "sha256": "a4a068cd6cf1ea8355b84327595838ca748ec29a25bc91fc82e6c299ccdc5808",
+          "asset": "onnx__model.onnx",
+          "usedBy": [
+            "speech detector, every run"
+          ]
+        }
+      ],
+      "totalBytes": 2243022
     }
   ]
 }
