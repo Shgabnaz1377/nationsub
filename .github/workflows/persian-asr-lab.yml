@@ -1,0 +1,56 @@
+name: Persian speech model lab (manual)
+
+# Brief phase 2.2: is a Persian fine-tuned Whisper better than what the app ships, on the same clips and settings?
+# Converts the candidate to ONNX (scripts/eval/convert-whisper.py), builds the harness clips (synthetic Persian with
+# exact timing, real read Persian from FLEURS), and runs scripts/eval/asr-compare.ts on the CPU (transformers.js,
+# q8 for every model, so the comparison is fair; the app's WebGPU build is fp16 encoder + q4 decoder).
+# The real test is Shabnaz's film clips on her laptop; nothing is shipped from this lab.
+on:
+  workflow_dispatch:
+    inputs:
+      candidate:
+        description: 'Hub id of the fine-tune to convert'
+        default: 'vhdm/whisper-large-fa-v1'
+  push:
+    branches: ['asrlab/**']
+
+permissions:
+  contents: read
+
+jobs:
+  lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: npm ci
+      - run: sudo apt-get update && sudo apt-get install -y espeak-ng ffmpeg
+      - name: Free disk space (the large models need ~20 GB while converting)
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && df -h /
+      - name: Convert the candidate to ONNX
+        run: |
+          pip install --quiet --extra-index-url https://download.pytorch.org/whl/cpu torch "optimum-onnx[onnxruntime]" transformers onnx onnxruntime
+          python scripts/eval/convert-whisper.py '${{ inputs.candidate || 'vhdm/whisper-large-fa-v1' }}' "$RUNNER_TEMP/models/candidate"
+          rm -rf "$RUNNER_TEMP/models/candidate-raw" ~/.cache/huggingface/hub/models--* || true
+          ls -la "$RUNNER_TEMP/models/candidate" "$RUNNER_TEMP/models/candidate/onnx"
+      - name: Build the test clips (not committed)
+        run: |
+          C="$RUNNER_TEMP/clips"; mkdir -p "$C"
+          node scripts/eval/make-synthetic.mjs "$C/synthetic-clean"
+          node scripts/eval/make-synthetic.mjs "$C/synthetic-music-noise" --music --noise
+          F="$RUNNER_TEMP/fleurs"; mkdir -p "$F/audio"
+          HF=https://huggingface.co/datasets/google/fleurs/resolve/main/data
+          curl -fsSL -o "$F/test.tsv" $HF/fa_ir/test.tsv && curl -fsSL $HF/fa_ir/audio/test.tar.gz | tar -xz -C "$F/audio"
+          node scripts/eval/make-fleurs.mjs "$F" "$C/fleurs-fa-read" --n 25
+          node scripts/eval/make-fleurs.mjs "$F" "$C/fleurs-fa-read-2" --n 25 --skip 60
+      - name: Compare (CPU, q8, same settings as the app's worker)
+        run: node --experimental-strip-types --no-warnings scripts/eval/asr-compare.ts "$RUNNER_TEMP/clips" onnx-community/whisper-small onnx-community/whisper-large-v3-turbo "$RUNNER_TEMP/models/candidate"
+      - if: always()
+        run: for f in "$RUNNER_TEMP"/clips/*/asr-*.txt; do echo "::group::$f"; cat "$f"; echo "::endgroup::"; done
