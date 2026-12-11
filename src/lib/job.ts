@@ -332,7 +332,10 @@ export class SubtitleJob {
             if (!r) continue
             c.translation = wrapText(r.text)
             // an obvious mis-hearing the model corrected: the Persian line is fixed too (the user can still edit it)
-            if (r.fixed && r.fixed.replace(/\s+/g, ' ') !== c.text.replace(/\s+/g, ' ')) c.text = wrapText(r.fixed)
+            if (r.fixed && r.fixed.replace(/\s+/g, ' ') !== c.text.replace(/\s+/g, ' ')) {
+              c.text = wrapText(r.fixed)
+              c.flags = [...new Set([...(c.flags ?? []), 'aiFixed' as const])] // shown in "cues to check"
+            }
             this.aiDone++
           }
           this.o.onAiProgress?.(this.aiDone)

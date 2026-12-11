@@ -22,7 +22,7 @@ export interface Cue {
    */
   translation?: string
   /** timing problems found when the cue was finished (timing.ts): no speech under it, too fast to read, too short */
-  flags?: Array<'noSpeech' | 'tooFast' | 'tooShort' | 'filler' | 'repetitive'>
+  flags?: Array<'noSpeech' | 'tooFast' | 'tooShort' | 'filler' | 'repetitive' | 'aiFixed'>
 }
 
 export interface SegmentOptions {

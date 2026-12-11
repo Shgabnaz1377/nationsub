@@ -23,6 +23,8 @@ declare global {
     __mockTranslatorNeedsRoom?: boolean
     /** mock-only: the translator can never start */
     __mockTranslatorDead?: boolean
+    /** mock-only: the 4th line of every window has no speech under it (the speech detector heard nothing there) */
+    __mockNoSpeechLine?: boolean
     /** mock-only: log of what the engine was asked, in order */
     __mockEvents?: string[]
   }
@@ -78,7 +80,9 @@ export function createMockEngine(): Engine {
       }
       // speech = where the lines are
       const original = window.__mockEmpty ? [] : make('Hello')
-      const speech = original.map((c) => ({ start: c.timestamp[0] + 0.3, end: (c.timestamp[1] ?? c.timestamp[0]) - 0.2 }))
+      const speech = original
+        .filter((c) => !(window.__mockNoSpeechLine && Math.round(c.timestamp[0] - req.keepFrom) === 18))
+        .map((c) => ({ start: c.timestamp[0] + 0.3, end: (c.timestamp[1] ?? c.timestamp[0]) - 0.2 }))
       return later<WindowResult>(30, () => ({ index: req.index, spoken: cfg.spoken, original, speech }))
     },
     startTranslator(req) {
