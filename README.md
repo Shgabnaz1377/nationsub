@@ -4,7 +4,7 @@ Subtitles for any video, in the language you want. **English, Italian and Persia
 
 Live: https://shgabnaz1377.github.io/nationsub/
 
-Version **1.7.0**. Everything below is also in `docs/CHANGELOG.md`.
+Version **1.8.0**. Everything below is also in `docs/CHANGELOG.md`.
 
 ## How to use
 
@@ -12,7 +12,7 @@ Version **1.7.0**. Everything below is also in `docs/CHANGELOG.md`.
 2. **Drop a video or audio file** on the page (mp4, mkv, mov, webm, mp3, m4a, wav). Whole films are fine, up to 4 hours; 2 to 5 GB is no problem.
 3. Choose **Subtitles in** (English, Italiano or فارسی). Leave the spoken language on *Auto-detect*, or set it by hand. For Persian, keep **Better** (it is chosen for you when the language is Persian or Auto).
 4. Optional: fill **From / To** to do only part of the film. Optional: open **Names in this film** and write the names as heard = as written (`علی = Ali`), one per line; every translator keeps those spellings.
-4a. Optional, for the best English: tick **AI translation (best quality)**, read and tick the consent box, choose Google Gemini (free key from [aistudio.google.com/apikey](https://aistudio.google.com/apikey)) or Anthropic Claude (paid key), and paste your key. Only the subtitle **text** is sent to that AI; your video and its sound never leave the computer. See *AI translation* below.
+4a. Optional, **recommended for Persian → English** (the page highlights it, but it stays off until you turn it on): tick **AI translation (best quality)**, read and tick the consent box, choose Google Gemini (free key from [aistudio.google.com/apikey](https://aistudio.google.com/apikey)) or Anthropic Claude (paid key), and paste your key. Only the subtitle **text** is sent to that AI; your video and its sound never leave the computer. See *AI translation* below.
 5. Press **Make subtitles**. The first time, the page tells you which models will download and how big they are, and asks you to confirm. They are kept on your computer, so the next time it starts straight away.
 6. **Watch and edit while it works.** Subtitles appear on the video and in the list as each piece is finished. Click a row to jump there, change the text or the times, and switch between *Translated* and *Original*.
 7. **Download** `.srt` or `.vtt` (named `<film name>.<language>.srt`). You can download what is done so far at any time.
@@ -109,7 +109,7 @@ The mirror only redistributes unmodified copies, each release with its own `NOTI
 | NLLB-200 distilled 600M | Meta AI (FAIR) | **CC BY-NC 4.0** | **non-commercial use only**, attribution required; ONNX conversion by Xenova |
 | TranslateGemma 4B (opt-in) | Google | Gemma Terms of Use (+ Prohibited Use Policy) | terms must be passed on; ONNX conversion by the onnx-community |
 
-Because NLLB is non-commercial, NationSub (which uses it for every translation) must stay a non-commercial project.
+Because NLLB is non-commercial, NationSub (which uses it for every translation) must stay a non-commercial project. v1.8 measured the permissively licensed translators that run in the browser today (M2M100 418M, MIT: chrF 42.3; OPUS-MT mul→en, Apache-2.0: 40.2; NLLB: 55.6 on the same fixture): none is close, so NLLB stays the default until the owner decides otherwise (`docs/TRANSLATION.md` §7).
 
 ### Model mirror on Cloudflare R2 (for Iran)
 
