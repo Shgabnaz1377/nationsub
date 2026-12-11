@@ -4,7 +4,7 @@ Subtitles for any video, in the language you want. **English, Italian and Persia
 
 Live: https://shgabnaz1377.github.io/nationsub/
 
-Version **1.6.0**. Everything below is also in `docs/CHANGELOG.md`.
+Version **1.7.0**. Everything below is also in `docs/CHANGELOG.md`.
 
 ## How to use
 
@@ -86,13 +86,13 @@ Persian is shown right to left in the player and the editor. In SRT/VTT every Pe
 
 Sizes are the real file sizes of the files the app requests (read from the Hub, December 2026); the confirm dialog shows them before anything downloads and the app shows per-file progress. The browser caches the models, so the second run is instant and works offline. "Settings → Clear downloaded models" removes them. All ids were checked on the Hub in December 2026 and exist; if one ever moves, change it in `src/lib/config.ts`.
 
-**Hugging Face may be slow or blocked in some countries (for example Iran).** The model host is one constant, `MODEL_HOST` in `src/lib/config.ts`, so it can later point at a self-hosted mirror (see *Model mirror* below for what is archived and why GitHub Releases cannot serve it directly).
+**Hugging Face may be slow or blocked in some countries (for example Iran).** v1.7: the app can try **a mirror and Hugging Face in order** (mirror first by default). A network error, a CORS refusal or a server error moves on to the next host, the progress card says where the models come from ("Models from …", and which host was not reachable), and **every file is checked against its sha256** from `mirror/models.json` while it downloads, whichever host sent it (a file that does not match is refused, never used). The mirror is off until the owner sets one up: see *Model mirror on Cloudflare R2* below. `MODEL_HOST` in `src/lib/config.ts` is still Hugging Face's address.
 
 ## Model mirror, pinned versions and licences
 
 **Pinned versions.** `mirror/models.json` pins every model to an exact Hugging Face commit and lists the exact files the app requests for each device/precision, with sizes and sha256. The app loads those exact revisions (`src/lib/mirror.ts`), so a model author changing their repository can never change what the app downloads. A unit test checks that the manifest covers every file the app can request; after changing a model or precision in `src/lib/config.ts`, run `npm run mirror:manifest` (needs internet) to refresh it.
 
-**GitHub Releases archive.** The manual workflow *Mirror models to GitHub Releases* (Actions tab → Run workflow) copies those files from Hugging Face into one release per model (`models-whisper-base`, `models-whisper-small`, `models-whisper-large-v3-turbo`, `models-nllb-200-distilled-600m`, `models-translategemma-text-4b-it`), checks every sha256, keeps each asset under GitHub's 2 GiB limit, and adds a `NOTICE.txt` and a manifest to every release. Asset names use `__` for `/` (`onnx__encoder_model_fp16.onnx` = `onnx/encoder_model_fp16.onnx`). It is safe to run again: assets already there with the right size are skipped (tick *force* to redo them).
+**GitHub Releases archive.** The manual workflow *Mirror models to GitHub Releases* (Actions tab → Run workflow) copies those files from Hugging Face into one release per model (`models-whisper-base`, `models-whisper-small`, `models-whisper-large-v3-turbo`, `models-nllb-200-distilled-600m`, `models-translategemma-text-4b-it`, and since v1.5 `models-silero-vad`), checks every sha256, keeps each asset under GitHub's 2 GiB limit, and adds a `NOTICE.txt` and a manifest to every release. Asset names use `__` for `/` (`onnx__encoder_model_fp16.onnx` = `onnx/encoder_model_fp16.onnx`). It is safe to run again: assets already there with the right size are skipped (tick *force* to redo them).
 
 **Why the app does not load from the Releases.** GitHub Releases cannot be used by a web page: the download link redirects to `release-assets.githubusercontent.com`, and neither the redirect nor the file carries `Access-Control-Allow-Origin`. A real browser on the app's own origin gets "Failed to fetch" (checked in headless Chromium against a public release, and re-checked by the workflow's *cors-probe* job on the project's own releases, which reports the result in its summary). So no broken fallback is shipped: the app still loads from Hugging Face (`MODEL_HOST` in `src/lib/config.ts`), and the Releases are a verified, licensed archive that can be put behind any static host later.
 
@@ -110,6 +110,23 @@ The mirror only redistributes unmodified copies, each release with its own `NOTI
 | TranslateGemma 4B (opt-in) | Google | Gemma Terms of Use (+ Prohibited Use Policy) | terms must be passed on; ONNX conversion by the onnx-community |
 
 Because NLLB is non-commercial, NationSub (which uses it for every translation) must stay a non-commercial project.
+
+### Model mirror on Cloudflare R2 (for Iran)
+
+The workflow *Deploy the model mirror to Cloudflare R2* (Actions tab, manual) copies the verified archive from the Releases to a Cloudflare R2 bucket, in exactly the layout the app asks for, sets the CORS rule a web page needs and checks one file from the outside (header and sha256). **Cloudflare Pages cannot be used**: it refuses files over 25 MiB, and the Whisper encoder is 1.2 GB; R2 (Cloudflare's file storage) has no such limit and charges nothing for downloads. Nothing was set up yet; the one-time setup is the owner's:
+
+1. **Cloudflare account** (free) at dash.cloudflare.com → **R2** → enable it (Cloudflare asks for a payment method; all models together are about 7.6 GB, inside R2's free 10 GB at the time of writing: check the current pricing).
+2. **Create a bucket**, e.g. `nationsub-models`.
+3. **Public address** for the bucket: *Settings → Custom domains* (recommended: a domain or subdomain you own, e.g. `models.example.org`), or *Settings → Public development URL* (`https://pub-….r2.dev`, rate-limited, fine for a test).
+4. **API token**: R2 → *Manage API tokens* → *Create API token* → permission *Object Read & Write*, limited to that bucket. Keep the *Access Key ID* and *Secret Access Key*. The *Account ID* is on the R2 overview page.
+5. **GitHub**: repository *Settings → Secrets and variables → Actions*.
+   - *Secrets*: `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`.
+   - *Variables*: `R2_BUCKET` (the bucket name) and `MODEL_MIRROR` (the public address from step 3, ending with `/`).
+6. Run **Deploy the model mirror to Cloudflare R2** (tags `all`, or e.g. `models-whisper-large-v3-turbo,models-silero-vad,models-nllb-200-distilled-600m`). It stops with a plain message if something from steps 1–5 is missing.
+7. Run **Deploy to GitHub Pages** once (or merge anything): the app is built with `MODEL_MIRROR` and tries it first. To try Hugging Face first instead, add the variable `MODEL_MIRROR_FIRST` = `0` and pass it to the build in `deploy.yml` (`VITE_MODEL_MIRROR_FIRST`).
+8. **Check:** open the site, make subtitles on a short clip; the progress card says "Models from models.example.org".
+
+Not tested: whether R2 (or the chosen domain) is reachable from Iran without a VPN. Cloudflare is widely used by Iranian sites, but `r2.dev` addresses or some ranges may be filtered; a custom domain is the safer choice. After a model update (new revision in `mirror/models.json`), run *Mirror models to GitHub Releases* and then this workflow again.
 
 ### If Hugging Face ever goes away
 

@@ -1,0 +1,80 @@
+name: Deploy the model mirror to Cloudflare R2 (manual)
+
+# Copies the verified model archive (the GitHub Releases made by "Mirror models to GitHub Releases") to a Cloudflare R2
+# bucket in the layout the app requests (<model id>/resolve/<pinned revision>/<file>) and sets the CORS rule a web
+# page needs. Cloudflare PAGES cannot be used: it refuses files over 25 MiB, and the Whisper encoder is 1.2 GB.
+#
+# One-time setup by the owner (nothing here creates accounts or keys): see README, "Model mirror on Cloudflare R2".
+#   secrets  R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY
+#   variables R2_BUCKET (bucket name), MODEL_MIRROR (the bucket's public address, e.g. https://models.example.org/)
+on:
+  workflow_dispatch:
+    inputs:
+      tags:
+        description: 'Release tags to upload, comma separated, or "all"'
+        default: 'all'
+
+permissions:
+  contents: read
+
+jobs:
+  r2:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      AWS_DEFAULT_REGION: auto
+      ENDPOINT: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+      BUCKET: ${{ vars.R2_BUCKET }}
+      MIRROR: ${{ vars.MODEL_MIRROR }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check the setup
+        run: |
+          missing=""
+          [ -n "$AWS_ACCESS_KEY_ID" ] || missing="$missing R2_ACCESS_KEY_ID(secret)"
+          [ -n "$AWS_SECRET_ACCESS_KEY" ] || missing="$missing R2_SECRET_ACCESS_KEY(secret)"
+          [ "$ENDPOINT" != "https://.r2.cloudflarestorage.com" ] || missing="$missing R2_ACCOUNT_ID(secret)"
+          [ -n "$BUCKET" ] || missing="$missing R2_BUCKET(variable)"
+          [ -n "$MIRROR" ] || missing="$missing MODEL_MIRROR(variable)"
+          if [ -n "$missing" ]; then echo "::error::Not set up yet, missing:$missing. See README, 'Model mirror on Cloudflare R2'."; exit 1; fi
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && df -h /
+      - name: CORS rule (GET/HEAD from the app, Range allowed)
+        run: |
+          cat > cors.json <<'JSON'
+          { "CORSRules": [ { "AllowedOrigins": ["https://shgabnaz1377.github.io", "http://localhost:5173", "http://localhost:4173"],
+            "AllowedMethods": ["GET", "HEAD"], "AllowedHeaders": ["Range"], "ExposeHeaders": ["Content-Length", "Content-Range", "ETag"], "MaxAgeSeconds": 86400 } ] }
+          JSON
+          aws s3api put-bucket-cors --bucket "$BUCKET" --cors-configuration file://cors.json --endpoint-url "$ENDPOINT"
+      - name: Download, verify (size + sha256) and upload, one model at a time
+        run: |
+          TAGS='${{ inputs.tags }}'
+          [ "$TAGS" = "all" ] && TAGS=$(node -e "console.log(require('./mirror/models.json').models.map(m=>m.tag).join(','))")
+          for tag in ${TAGS//,/ }; do
+            echo "::group::$tag"
+            rm -rf dl site && mkdir -p "dl/$tag"
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "dl/$tag"
+            node scripts/restore-layout.mjs dl site "$tag"
+            rm -f site/_headers
+            aws s3 sync site "s3://$BUCKET/" --endpoint-url "$ENDPOINT" --only-show-errors
+            echo "::endgroup::"
+          done
+      - name: Check from the outside, as the browser will
+        run: |
+          F=$(node -e "const m=require('./mirror/models.json').models.find(m=>m.id==='onnx-community/silero-vad');console.log(m.id+'/resolve/'+m.revision+'/'+m.files[0].path)")
+          URL="${MIRROR%/}/$F"
+          echo "GET $URL"
+          H=$(curl -sS -D - -o /tmp/f -H "Origin: https://shgabnaz1377.github.io" "$URL")
+          echo "$H" | head -20
+          echo "$H" | grep -qi '^access-control-allow-origin:' || { echo "::error::No Access-Control-Allow-Origin header: the browser would refuse this host"; exit 1; }
+          GOT=$(sha256sum /tmp/f | cut -d' ' -f1)
+          WANT=$(node -e "console.log(require('./mirror/models.json').models.find(m=>m.id==='onnx-community/silero-vad').files[0].sha256)")
+          [ "$GOT" = "$WANT" ] || { echo "::error::checksum mismatch"; exit 1; }
+          echo "### Model mirror ready: $MIRROR" >> "$GITHUB_STEP_SUMMARY"
+          echo "Next: re-run the Pages deploy (Actions → Deploy to GitHub Pages → Run workflow) so the app is built with MODEL_MIRROR." >> "$GITHUB_STEP_SUMMARY"

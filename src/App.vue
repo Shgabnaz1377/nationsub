@@ -467,6 +467,10 @@ function onEvent(e: WorkerEvent) {
     // which models really ran: read by the quality harness (scripts/eval), harmless otherwise
     case 'device': device.value = e.device; if (e.model) document.documentElement.dataset.speechModel = e.model; break
     case 'translatorReady': document.documentElement.dataset.translatorModel = e.model; break
+    case 'host':
+      modelHost.value = { host: hostName(e.host), failed: e.failed.map((f) => `${hostName(f.host)} (${f.reason.slice(0, 80)})`).join(', ') }
+      document.documentElement.dataset.modelHost = e.host
+      break
     case 'vad': document.documentElement.dataset.vad = e.ok ? VAD_MODEL.id : `unavailable: ${e.reason ?? ''}`; break
     case 'stage': stage.value = e.stage; break
     case 'file': files[e.file] = { loaded: e.loaded, total: e.total, done: e.done }; break
@@ -573,6 +577,9 @@ function fixOverlaps() {
 }
 
 // ---- timing tools (src/lib/sync.ts): shift, two-point sync, [ and ] keys ----
+/** where the model files come from (Hugging Face or the mirror), shown while they load */
+const modelHost = ref<{ host: string; failed: string } | null>(null)
+const hostName = (u: string) => { try { return new URL(u).host } catch { return u } }
 const selectedId = ref<number | null>(null)
 const selected = computed(() => committed.value.find((c) => c.id === selectedId.value) ?? null)
 const shiftMs = ref(500)
@@ -850,6 +857,7 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
                 <button v-for="l in LANGUAGES" :key="l.code" class="ghost" :data-test="'set-lang-' + l.code" @click="restartWithLanguage(l.code)">{{ l.native }}</button>
               </div>
             </div>
+            <p v-if="modelHost && (stage === 'loading' || modelHost.failed)" class="hint" data-test="model-host">{{ t('modelHost', { h: modelHost.host }) }}<template v-if="modelHost.failed"> · {{ t('modelHostFailed', { f: modelHost.failed }) }}</template></p>
             <div v-if="shownFiles.length" data-test="downloads">
               <div v-for="[name, f] in shownFiles" :key="name" class="file">
                 <span>{{ t('file', { f: String(name).split('/').pop() ?? '', a: mb(f.loaded), b: mb(f.total) }) }}</span>

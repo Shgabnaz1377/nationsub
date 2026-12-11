@@ -2,9 +2,10 @@
 import { AutoModel, env, pipeline, Tensor } from '@huggingface/transformers'
 import ortWasm from '../../node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.asyncify.wasm?url'
 import ortMjs from '../../node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.asyncify.mjs?url'
-import { MODEL_HOST, SAMPLE_RATE, whisperChoice, type WhisperChoice } from '../lib/config'
+import { MODEL_HOSTS, SAMPLE_RATE, whisperChoice, type WhisperChoice } from '../lib/config'
 import { detectCaps } from '../lib/device'
 import { pinnedFetch, revisionOf } from '../lib/mirror'
+import { hostedFetch } from '../lib/hosts'
 import { installModelCache } from '../lib/modelCache'
 import { LANGUAGES, toWhisper } from '../lib/languages'
 import type { StartRequest, WindowRequest, WorkerEvent, WorkerRequest } from '../lib/protocol'
@@ -13,15 +14,16 @@ import { detectSpeech, hasSpeechIn, VAD_MODEL, type VadModel } from '../lib/vad'
 import type { SpeechRegion } from '../lib/timing'
 import type { RawChunk } from '../lib/segments'
 
-env.remoteHost = MODEL_HOST
+env.remoteHost = MODEL_HOSTS[0]!
 env.allowLocalModels = false
-// every request for a model file goes to its pinned commit, also the few transformers.js sends to `main` (mirror.ts)
-env.fetch = pinnedFetch(env.fetch)
+// every request for a model file goes to its pinned commit, also the few transformers.js sends to `main` (mirror.ts),
+// is tried on the model hosts in order, and is checked against its sha256 (hosts.ts)
 // transformers.js would fetch the ONNX runtime from a CDN by default. Serve it from
 // this site instead, so the only network traffic is the model download.
 if (env.backends.onnx.wasm) env.backends.onnx.wasm.wasmPaths = { mjs: ortMjs, wasm: ortWasm }
 
 const post = (e: WorkerEvent) => self.postMessage(e)
+env.fetch = pinnedFetch(hostedFetch(env.fetch, MODEL_HOSTS, (h) => post({ type: 'host', ...h })))
 // models are kept in our own, verified cache (see modelCache.ts); a refused write is reported, not hidden
 installModelCache(env, (e) => post({ type: 'cache', status: e.kind, file: e.url.split('/').pop() ?? e.url, bytes: e.bytes, reason: e.kind === 'failed' ? e.reason : undefined }))
 

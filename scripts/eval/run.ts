@@ -206,7 +206,7 @@ async function runClip(clip: Clip, range?: [string, string]): Promise<RunOut> {
     ]).finally(() => clearInterval(watch))
     const seconds = (Date.now() - t0) / 1000
     if (outcome === 'error') throw new Error((await T(page, 'error').innerText()).replace(/\s+/g, ' '))
-    const models = await page.evaluate(() => [document.documentElement.dataset.speechModel, document.documentElement.dataset.translatorModel, document.documentElement.dataset.vad && `VAD: ${document.documentElement.dataset.vad}`].filter((x): x is string => !!x))
+    const models = await page.evaluate(() => [document.documentElement.dataset.speechModel, document.documentElement.dataset.translatorModel, document.documentElement.dataset.vad && `VAD: ${document.documentElement.dataset.vad}`, document.documentElement.dataset.modelHost && `host: ${document.documentElement.dataset.modelHost}`].filter((x): x is string => !!x))
     const duration = await T(page, 'video').evaluate((v) => (v as HTMLVideoElement).duration).catch(() => NaN)
     const translating = settings.target !== settings.spoken
     const fa = await saveSrt(page, 'original')
