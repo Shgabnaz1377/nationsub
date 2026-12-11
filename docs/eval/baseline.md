@@ -52,6 +52,7 @@ How to read it:
   robotic, so its WER is a floor; FLEURS is real speech but read, not film dialogue.
 - **chrF 45** for NLLB here is lower than on the colloquial fixture (55.5 in `docs/TRANSLATION.md`) because the
   translation is of Whisper's mis-heard Persian, not of the correct text.
+- The music-and-noise clip used random noise in this run (a different clip each run); the seed is fixed now, so later runs compare like with like. The other two clips are identical in every run.
 - The speed column is wall time on 4 runner cores. (The "incl. download" note in that run's raw report was a harness
   bug: it counted transformers.js' 1-byte size probes as downloads. Fixed; the models were loaded by the warm-up.)
 

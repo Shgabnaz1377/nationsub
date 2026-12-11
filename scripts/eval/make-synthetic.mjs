@@ -57,10 +57,10 @@ const mix = `${parts.map((_, i) => `[d${i}]`).join('')}amix=inputs=${parts.lengt
 let filter = `${delays};${mix}`
 const extra = []
 if (args.includes('--noise') || args.includes('--music')) {
-  // a soft background under everything: pink noise, and/or a slow chord (music under dialogue)
+  // a soft background under everything: pink noise (fixed seed: the same clip every time), and/or a slow chord
   const bg = []
   if (args.includes('--noise')) {
-    extra.push('-f', 'lavfi', '-i', `anoisesrc=color=pink:amplitude=0.03:sample_rate=${RATE}:duration=${total.toFixed(3)}`)
+    extra.push('-f', 'lavfi', '-i', `anoisesrc=color=pink:amplitude=0.03:seed=42:sample_rate=${RATE}:duration=${total.toFixed(3)}`)
     bg.push(parts.length + bg.length)
   }
   if (args.includes('--music')) {
