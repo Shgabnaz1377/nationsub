@@ -44,6 +44,8 @@ function fakeEngine(opts: { asrDelay?: number; trDelay?: number } = {}): Fake {
   f.engine = {
     async start() {},
     async process(req: WindowRequest) {
+      // like the speech worker: a window with no speech never reaches the speech model
+      if (req.audio.every((x) => x === 0)) return { index: req.index, spoken: 'fa', original: [], speech: [], noSpeech: true }
       f.log.push(`asr-start ${req.index}`)
       await sleep(f.asrDelay)
       if (dead) throw new Error('cancelled')
@@ -450,5 +452,71 @@ describe('the translator session cannot be created next to the speech model (the
     await make(f, tracks(), { onDefer: () => deferred++ }, 4 * 26).run()
     expect(deferred).toBe(0)
     expect(f.log).not.toContain('speech released')
+  })
+})
+
+describe('cue timing on the speech the VAD heard', () => {
+  it('finished cues start at the speech onset, not at Whisper\'s glued segment start; the rules apply', async () => {
+    const f = fakeEngine({ asrDelay: 1, trDelay: 1 })
+    // Whisper glues: every line starts where the previous one ended; the VAD hears speech 1 s later
+    f.engine.process = async (req) => ({
+      index: req.index,
+      spoken: 'fa',
+      original: [0, 6, 12, 18].map((o) => ({ text: `line ${req.index}.${o}`, timestamp: [req.keepFrom + o, req.keepFrom + o + 6] as [number, number] })),
+      speech: [0, 6, 12, 18].map((o) => ({ start: req.keepFrom + o + 1, end: req.keepFrom + o + 4 })),
+    })
+    const t = tracks()
+    await make(f, t, {}, 3 * 26).run()
+    const c = t.original.find((x) => x.text === 'line 0.6')!
+    expect(c.start).toBe(7)
+    expect(c.end).toBe(10)
+    for (let i = 1; i < t.original.length; i++) expect(t.original[i]!.start).toBeGreaterThanOrEqual(t.original[i - 1]!.end + 0.083 - 1e-9)
+  })
+  it('a cue over no speech is flagged; without a VAD (speech: null) times stay and nothing is flagged', async () => {
+    const f = fakeEngine({ asrDelay: 1, trDelay: 1 })
+    f.engine.process = async (req) => ({
+      index: req.index,
+      spoken: 'fa',
+      original: [{ text: `a ${req.index}`, timestamp: [req.keepFrom + 1, req.keepFrom + 3] }, { text: `b ${req.index}`, timestamp: [req.keepFrom + 10, req.keepFrom + 12] }],
+      speech: [{ start: req.keepFrom + 1, end: req.keepFrom + 3 }],
+    })
+    const t = tracks()
+    await make(f, t, {}, 2 * 26).run()
+    expect(t.original.find((c) => c.text === 'b 0')!.flags).toEqual(['noSpeech'])
+    expect(t.original.find((c) => c.text === 'a 0')!.flags).toBeUndefined()
+    const g = fakeEngine({ asrDelay: 1, trDelay: 1 })
+    g.engine.process = async (req) => ({ index: req.index, spoken: 'fa', original: [{ text: `b ${req.index}`, timestamp: [req.keepFrom + 10, req.keepFrom + 12] }], speech: null })
+    const u = tracks()
+    await make(g, u, {}, 2 * 26).run()
+    expect(u.original[0]).toMatchObject({ start: 10, end: 12 })
+    expect(u.original.every((c) => !c.flags)).toBe(true)
+  })
+  it('silent windows (no speech) count as silent and give no cues', async () => {
+    const f = fakeEngine({ asrDelay: 1, trDelay: 1 })
+    f.engine.process = async (req) => ({ index: req.index, spoken: 'fa', original: [], speech: [], noSpeech: true })
+    const job = make(f, tracks(), {}, 3 * 26)
+    await job.run()
+    expect(job.stats).toEqual({ read: 3, silent: 3, empty: 0, withText: 0 })
+  })
+})
+
+describe('Whisper hallucinations', () => {
+  it('a credit line over no speech is dropped; over speech it is kept and flagged', async () => {
+    const f = fakeEngine({ asrDelay: 1, trDelay: 1 })
+    f.engine.process = async (req) => ({
+      index: req.index,
+      spoken: 'fa',
+      original: [
+        { text: `سلام ${req.index}`, timestamp: [req.keepFrom + 1, req.keepFrom + 3] },
+        { text: 'زیرنویس توسط امیر', timestamp: [req.keepFrom + 10, req.keepFrom + 12] },
+        { text: 'ممنون که تماشا کردید', timestamp: [req.keepFrom + 18, req.keepFrom + 20] },
+      ],
+      speech: [{ start: req.keepFrom + 1, end: req.keepFrom + 3 }, { start: req.keepFrom + 18, end: req.keepFrom + 20 }],
+    })
+    const t = tracks()
+    await make(f, t, {}, 2 * 26).run()
+    expect(t.original.some((c) => c.text.includes('زیرنویس'))).toBe(false)
+    const outro = t.original.find((c) => c.text.includes('تماشا'))!
+    expect(outro.flags).toEqual(['filler'])
   })
 })

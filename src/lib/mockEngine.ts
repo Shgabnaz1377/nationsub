@@ -1,7 +1,7 @@
 import type { Engine } from './engine'
 import type { WindowResult, WorkerEvent } from './protocol'
 import { TranslatorUnavailableError } from './translatorChain'
-import { keepChunks } from './windows'
+import { isSilent, keepChunks } from './windows'
 
 declare global {
   interface Window {
@@ -60,9 +60,12 @@ export function createMockEngine(): Engine {
         ? { type: 'cache', status: 'failed', file: 'encoder_model_fp16.onnx', bytes: 1215 * 1048576, reason: 'QuotaExceededError: Quota exceeded' }
         : { type: 'cache', status: 'stored', file: 'encoder_model_fp16.onnx', bytes: 1215 * 1048576 })
       if (window.__mockWorkerError) emit({ type: 'error', message: window.__mockWorkerError })
+      emit({ type: 'vad', ok: true })
       emit({ type: 'ready' })
     },
     async process(req) {
+      // like the real worker's speech detector: silence never reaches the speech model (and is not in the log)
+      if (isSilent(req.audio)) return later<WindowResult>(5, () => ({ index: req.index, spoken: cfg.spoken, original: [], speech: [], noSpeech: true }))
       window.__mockLog?.push(req.index)
       emitEvent({ type: 'stage', stage: 'listening' })
       // one short line every 6 s of the window's own range, like a quiet film
@@ -73,7 +76,10 @@ export function createMockEngine(): Engine {
         for (let t = from; t + 2 <= to; t += 6) chunks.push({ text: `${prefix} ${req.index}.${Math.round(t)}`, timestamp: [t, t + 2] as [number, number] })
         return keepChunks(chunks, req.keepFrom, req.keepTo)
       }
-      return later<WindowResult>(30, () => ({ index: req.index, spoken: cfg.spoken, original: window.__mockEmpty ? [] : make('Hello') }))
+      // speech = where the lines are
+      const original = window.__mockEmpty ? [] : make('Hello')
+      const speech = original.map((c) => ({ start: c.timestamp[0] + 0.3, end: (c.timestamp[1] ?? c.timestamp[0]) - 0.2 }))
+      return later<WindowResult>(30, () => ({ index: req.index, spoken: cfg.spoken, original, speech }))
     },
     startTranslator(req) {
       translatorTarget = req.target

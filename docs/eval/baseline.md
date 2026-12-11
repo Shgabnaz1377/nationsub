@@ -56,7 +56,34 @@ How to read it:
 - The speed column is wall time on 4 runner cores. (The "incl. download" note in that run's raw report was a harness
   bug: it counted transformers.js' 1-byte size probes as downloads. Fixed; the models were loaded by the warm-up.)
 
-### 2b. Laptop with WebGPU (large-v3-turbo), real film clips
+### 2b. After the v1.5 timing work (VAD, cues on speech, subtitle rules, hallucination filter)
+
+Same workflow, same three clips (the noise seed was fixed before both of these runs, so the clips are identical):
+before = `main` v1.4.2 ([run 48804889316](https://github.com/Shgabnaz1377/nationsub/actions/runs/48804889316)),
+after = branch `claude/timing-vad` ([run 48804895145](https://github.com/Shgabnaz1377/nationsub/actions/runs/48804895145)).
+GitHub runner, WASM, whisper-small + NLLB q8, as in 2a.
+
+| metric | before (v1.4.2) | after (v1.5) |
+|---|---|---|
+| cue starts within 200 ms / 500 ms / 1 s, all clips | 23.4% / 35.7% / 51.3% | **46.1% / 49.4% / 53.9%** |
+| … synthetic clean (single-line reference cues) | 59.0% within 500 ms, median error 0.39 s | **84.6%**, median **0.09 s** |
+| … synthetic with music and noise | 57.5%, median 0.42 s | **87.5%**, median **0.09 s** |
+| … FLEURS (whole-sentence reference cues\*) | 12.0% | 10.7% |
+| speech onsets with a subtitle within 500 ms / median error | 50.5% / 0.46 s | **71.3% / 0.10 s** |
+| mean start / end error | 3.19 s / 3.29 s | 3.07 s / 3.29 s |
+| reference lines missed | 2 of 109 | 1 of 109 |
+| generated cues over no speech | 6 of 160 | 6 of 160 |
+| Persian WER / CER | 73.2% / 30.4% | 73.2% / 30.4% (unchanged: the same windows reach Whisper) |
+| chrF / empty or untranslated | 44.9 / 0.0% | 44.9 / 0.0% |
+| speed | 0.84× real time | 0.84× real time (the speech detector costs nothing measurable here) |
+
+\* see the note under 2a: on FLEURS the per-cue start error is large by construction; the onset row is the one to read.
+
+The brief's target (≥ 85% of cue starts within 500 ms) is met on the two synthetic clips, whose reference cues are
+single subtitle lines like a film's. It is **not yet shown on real film clips**: overlapping speakers, music and
+whispering are exactly where the speech detector can be wrong.
+
+### 2c. Laptop with WebGPU (large-v3-turbo), real film clips
 
 **Not measured yet.** Needs Shabnaz's clips (section 3) and her laptop (section 4). Until then, no claim about real
 films is made anywhere in the docs.
