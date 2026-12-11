@@ -15,6 +15,7 @@ import type { NameEntry } from './onDevice'
 import { AiFatal, lineCost, type AiState, type AiSubtitler } from './ai/subtitler'
 import { HOP_S, windowCount } from './windows'
 import { maxCpsFor, mergeRegions, retimeCues, type SpeechRegion } from './timing'
+import { judgeCue } from './hallucination'
 
 export interface Tracks {
   /**
@@ -260,12 +261,21 @@ export class SubtitleJob {
     const opts = { maxCps: maxCpsFor(this.spoken), nextStart: next?.start }
     const a = retimeCues(rest, null, { ...opts, prevEnd: prev?.end, nextStart: covered[0]?.start ?? next?.start })
     const b = retimeCues(covered, this.speech, { ...opts, prevEnd: a.cues.at(-1)?.end ?? prev?.end })
-    const out = [...a.cues, ...b.cues]
-    ;[...a.flags, ...b.flags].forEach((f, i) => {
-      if (f.length) out[i]!.flags = f
+    const timed = [...a.cues, ...b.cues]
+    const flags = [...a.flags, ...b.flags]
+    const vadCovered = new Set(b.cues)
+    const out: Cue[] = []
+    timed.forEach((c, i) => {
+      const f: NonNullable<Cue['flags']> = [...flags[i]!]
+      // Whisper's stock hallucinations: a credit/outro line over no speech is dropped, elsewhere flagged (hallucination.ts)
+      const v = judgeCue(c.text, vadCovered.has(c) ? !f.includes('noSpeech') : null)
+      if (v.action === 'drop') return
+      if (v.action === 'flag') f.push(v.reason)
+      if (f.length) c.flags = f
+      out.push(c)
     })
     // what is behind the last finished cue is no longer needed (keeps memory flat for long films)
-    const last = out[out.length - 1]!.end
+    const last = timed[timed.length - 1]!.end
     this.speech = this.speech.filter((r) => r.end > last - 30)
     return out
   }
