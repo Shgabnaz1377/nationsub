@@ -4,7 +4,7 @@ import ortWasm from '../../node_modules/onnxruntime-web/dist/ort-wasm-simd-threa
 import ortMjs from '../../node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.asyncify.mjs?url'
 import { MODEL_HOST, SAMPLE_RATE, whisperChoice, type WhisperChoice } from '../lib/config'
 import { detectCaps } from '../lib/device'
-import { revisionOf } from '../lib/mirror'
+import { pinnedFetch, revisionOf } from '../lib/mirror'
 import { installModelCache } from '../lib/modelCache'
 import { LANGUAGES, toWhisper } from '../lib/languages'
 import type { StartRequest, WindowRequest, WorkerEvent, WorkerRequest } from '../lib/protocol'
@@ -13,6 +13,8 @@ import type { RawChunk } from '../lib/segments'
 
 env.remoteHost = MODEL_HOST
 env.allowLocalModels = false
+// every request for a model file goes to its pinned commit, also the few transformers.js sends to `main` (mirror.ts)
+env.fetch = pinnedFetch(env.fetch)
 // transformers.js would fetch the ONNX runtime from a CDN by default. Serve it from
 // this site instead, so the only network traffic is the model download.
 if (env.backends.onnx.wasm) env.backends.onnx.wasm.wasmPaths = { mjs: ortMjs, wasm: ortWasm }
@@ -52,7 +54,7 @@ async function getPipeline(task: string, id: string, opts: Record<string, unknow
 async function loadWhisper(quality: StartRequest['quality']) {
   const choice: WhisperChoice = whisperChoice(quality, await detectCaps())
   device = choice.device
-  post({ type: 'device', device })
+  post({ type: 'device', device, model: `${choice.id} ${typeof choice.dtype === 'string' ? choice.dtype : Object.values(choice.dtype).join('+')}` })
   return getPipeline('automatic-speech-recognition', choice.id, { device, dtype: choice.dtype, revision: revisionOf(choice.id) })
 }
 

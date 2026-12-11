@@ -4,7 +4,7 @@ Subtitles for any video, in the language you want. **English, Italian and Persia
 
 Live: https://shgabnaz1377.github.io/nationsub/
 
-Version **1.4.1**. Everything below is also in `docs/CHANGELOG.md`.
+Version **1.4.2**. Everything below is also in `docs/CHANGELOG.md`.
 
 ## How to use
 
@@ -143,7 +143,12 @@ npm run mirror:manifest   # refresh mirror/models.json after changing a model or
 npm run mirror:restore -- <downloaded releases> <output folder>   # see "If Hugging Face ever goes away"
 npm run vlc-pack   # rewrite docs/vlc-check/ (test video + subtitle files for the VLC check)
 npm run lab:translate   # real on-device translators on tests/fixtures/fa-colloquial.json, scored with chrF (downloads GBs; NATIONSUB_MODELS=<folder> for local files)
+npm run eval -- <folder with clips> [--chrome] [--target fa]   # quality harness: the real app on your clips, scored against human subtitles (docs/eval/baseline.md)
 ```
+
+### Measuring quality
+
+`npm run eval -- <folder>` runs the real app (real models, headless Chrome, WebGPU when available) on every clip in a folder (`<clip>/clip.mp4` + `ref.fa.srt`, optional `ref.en.srt`) and writes `report.md` / `report.json`: Persian WER/CER after normalisation, cue timing against human timing (starts within 200/500/1000 ms, missed speech, hallucinations), translation chrF and untranslated lines, and speed with the device and models used. Clips stay in your own folder, never in the repository. What clips to prepare, how to run it and the current numbers: `docs/eval/baseline.md`. The manual workflow *Quality harness* runs it on a GitHub runner on clips it builds itself (synthetic Persian with exact timing, and real read Persian from Google FLEURS).
 
 CI runs lint, typecheck, Vitest, build and the Playwright tests (worker mocked, including a generated 2-hour file and the phone layouts) on every PR; `main` is deployed to GitHub Pages by `.github/workflows/deploy.yml` (Vite base `/nationsub/`). Two manual workflows exist in the Actions tab: *Mirror models to GitHub Releases* (fills the archive) and *Real-model check (manual)* (runs the real app with real models on generated English, Italian and Persian speech and checks that every output is really in the right language; the WASM path only, since the runner has no GPU). `scripts/nllb-lab.mjs` is the experiment that found the NLLB batching problem; *Translation lab* runs `npm run lab:translate` on a runner (for configurations that need files the cloud session cannot download).
 

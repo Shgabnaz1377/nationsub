@@ -3,13 +3,15 @@ import { AutoModelForCausalLM, AutoTokenizer, env, pipeline } from '@huggingface
 import ortWasm from '../../node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.asyncify.wasm?url'
 import ortMjs from '../../node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.asyncify.mjs?url'
 import { MODEL_HOST, type TranslatorChoice } from '../lib/config'
-import { revisionOf } from '../lib/mirror'
+import { pinnedFetch, revisionOf } from '../lib/mirror'
 import { installModelCache } from '../lib/modelCache'
 import { gemmaTranslate, nllbTranslate, type Translate } from '../lib/translators'
 import type { TranslateRequest, TranslatorRequest, TranslatorStart, WorkerEvent } from '../lib/protocol'
 
 env.remoteHost = MODEL_HOST
 env.allowLocalModels = false
+// every request for a model file goes to its pinned commit, also the few transformers.js sends to `main` (mirror.ts)
+env.fetch = pinnedFetch(env.fetch)
 if (env.backends.onnx.wasm) env.backends.onnx.wasm.wasmPaths = { mjs: ortMjs, wasm: ortWasm }
 
 const post = (e: WorkerEvent) => self.postMessage(e)
@@ -86,6 +88,7 @@ async function start(): Promise<Translate> {
     throw new LoadFailed(failed)
   }
   impl = loaded.translate
+  post({ type: 'translatorReady', model: `${choice.id} ${typeof choice.dtype === 'string' ? choice.dtype : Object.values(choice.dtype).join('+')} ${choice.device}` })
   return impl
 }
 

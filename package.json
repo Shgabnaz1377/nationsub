@@ -1,7 +1,7 @@
 {
   "name": "nationsub",
   "private": true,
-  "version": "1.4.1",
+  "version": "1.4.2",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -14,7 +14,8 @@
     "mirror:manifest": "node --experimental-strip-types scripts/make-mirror-manifest.ts",
     "mirror:restore": "node scripts/restore-layout.mjs",
     "vlc-pack": "node --experimental-strip-types scripts/make-vlc-pack.ts",
-    "lab:translate": "vitest run --config scripts/lab/vitest.config.ts"
+    "lab:translate": "vitest run --config scripts/lab/vitest.config.ts",
+    "eval": "node --experimental-strip-types --no-warnings scripts/eval/run.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.18.0",
