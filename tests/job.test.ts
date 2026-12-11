@@ -499,3 +499,24 @@ describe('cue timing on the speech the VAD heard', () => {
     expect(job.stats).toEqual({ read: 3, silent: 3, empty: 0, withText: 0 })
   })
 })
+
+describe('Whisper hallucinations', () => {
+  it('a credit line over no speech is dropped; over speech it is kept and flagged', async () => {
+    const f = fakeEngine({ asrDelay: 1, trDelay: 1 })
+    f.engine.process = async (req) => ({
+      index: req.index,
+      spoken: 'fa',
+      original: [
+        { text: `سلام ${req.index}`, timestamp: [req.keepFrom + 1, req.keepFrom + 3] },
+        { text: 'زیرنویس توسط امیر', timestamp: [req.keepFrom + 10, req.keepFrom + 12] },
+        { text: 'ممنون که تماشا کردید', timestamp: [req.keepFrom + 18, req.keepFrom + 20] },
+      ],
+      speech: [{ start: req.keepFrom + 1, end: req.keepFrom + 3 }, { start: req.keepFrom + 18, end: req.keepFrom + 20 }],
+    })
+    const t = tracks()
+    await make(f, t, {}, 2 * 26).run()
+    expect(t.original.some((c) => c.text.includes('زیرنویس'))).toBe(false)
+    const outro = t.original.find((c) => c.text.includes('تماشا'))!
+    expect(outro.flags).toEqual(['filler'])
+  })
+})
