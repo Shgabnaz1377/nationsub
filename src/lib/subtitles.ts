@@ -41,12 +41,15 @@ export function toSrt(cues: Cue[], rtl = false): string {
   )
 }
 
-export function toVtt(cues: Cue[], rtl = false): string {
+/** `note`: a WebVTT NOTE block after the header (e.g. "machine-generated, not reviewed"); players do not show it. */
+export function toVtt(cues: Cue[], rtl = false, note = ''): string {
   const blocks = cues.map(
     (c, i) =>
       `${i + 1}\n${formatTimestamp(c.start, '.')} --> ${formatTimestamp(c.end, '.')}\n${body(c, rtl)}\n`,
   )
-  return `WEBVTT\n\n${blocks.join('\n')}`
+  // a NOTE ends at the first blank line and may not contain "-->": keep it on one line, arrows removed
+  const n = note.replace(/\s+/g, ' ').replace(/-->/g, '-').trim()
+  return `WEBVTT\n\n${n ? `NOTE ${n}\n\n` : ''}${blocks.join('\n')}`
 }
 
 /** "My Video.mp4" + "fa" + "srt" → "My Video.fa.srt" */

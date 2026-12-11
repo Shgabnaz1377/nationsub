@@ -173,3 +173,5 @@ footer { display: grid; justify-items: center; gap: 0; } .ver { color: var(--mut
 .sync-row label { display: grid; gap: 4px; min-width: 0; }
 .sync-row input { width: 9em; max-width: 100%; }
 .sync-row button { min-height: 44px; }
+.row-check { margin: 0; font-size: .85rem; color: var(--warn, #9a5b00); overflow-wrap: anywhere; }
+.only-check { margin: 4px 0 8px; }
