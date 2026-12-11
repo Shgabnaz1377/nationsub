@@ -151,3 +151,47 @@ describe('chrF', () => {
     expect(chrf('Thanks, dear', 'Thank you, dear.')).toBeGreaterThan(chrf('Your hand not hurt', 'Thank you, dear.'))
   })
 })
+
+describe('v1.8 glossary and idioms (general Persian, not the fixture)', () => {
+  it('keeps more dishes and breads as their usual names', async () => {
+    const { applyGlossary } = await import('../src/lib/glossary')
+    expect(applyGlossary('امشب فسنجون داریم با زرشک پلو', 'fa')).toBe('امشب fesenjan داریم با zereshk polo')
+    expect(applyGlossary('یه جوجه کباب و یه کشک بادمجون', 'fa')).toBe('یه joojeh kabab و یه kashk-e bademjan')
+    expect(applyGlossary('برو دو تا نون سنگک بگیر', 'fa')).toBe('برو دو تا نون sangak بگیر')
+    expect(applyGlossary('آبگوشت و دیزی', 'fa')).toBe('abgoosht و dizi')
+    expect(applyGlossary('آش رشته و کله پاچه و شله زرد', 'fa')).toBe('ash reshteh و kalleh pacheh و sholeh zard')
+    // «بربری» is a bread only when bread is around; otherwise it is left alone
+    expect(applyGlossary('نون بربری تازه', 'fa')).toBe('نون barbari تازه')
+    expect(applyGlossary('قوم بربری', 'fa')).toBe('قوم بربری')
+  })
+  it("rewrites ta'arof, blessings and slang as their meaning", () => {
+    const n = (s: string) => normalizeColloquial(s, 'fa')
+    expect(n('قدمت روی چشم')).toBe('خیلی خوش آمدی')
+    expect(n('وای زحمت کشیدی')).toBe('وای لطف کردی، ممنون')
+    expect(n('اختیار دارید')).toBe('نه، خواهش می‌کنم')
+    expect(n('شرمنده دیر شد')).toBe('ببخشید دیر شد')
+    expect(n('نوکرتم داداش')).toBe('خیلی ارادت دارم برادر')
+    expect(n('سلامت باشی')).toBe('ممنون')
+    expect(n('سرت سلامت باشه')).toBe('تسلیت می‌گویم')
+    expect(n('خدا رحمتش کنه')).toBe('روحش شاد')
+    expect(n('خدا بد نده')).toBe('امیدوارم چیز بدی نباشد')
+    expect(n('ایول بابا')).toBe('آفرین بابا')
+    expect(n('منو سر کار گذاشتی')).toBe('مرا فریب دادی')
+    expect(n('خالی نبند')).toBe('دروغ نگو')
+    expect(n('انقدر گیر نده')).toBe('انقدر سخت نگیر')
+    expect(n('کم آوردم دیگه')).toBe('دیگر نمی‌توانم')
+  })
+  it('kinship words in their spoken forms', () => {
+    const n = (s: string) => normalizeColloquial(s, 'fa')
+    expect(n('آبجی کجاست')).toBe('خواهر کجاست')
+    expect(n('زن‌داداش اومد')).toBe('همسر برادر آمد')
+    expect(n('شوهرخاله زنگ زد')).toBe('همسر خاله زنگ زد')
+    expect(n('مامان‌بزرگ و بابابزرگ')).toBe('مادربزرگ و پدربزرگ')
+  })
+  it('leaves look-alikes alone', () => {
+    const n = (s: string) => normalizeColloquial(s, 'fa')
+    expect(n('سلامتی همه')).toBe('سلامتی همه') // not «سلامت باشی»
+    expect(n('شرمندگی')).toBe('شرمندگی') // a noun, not the apology
+    expect(n('چاکرمنش')).toBe('چاکرمنش')
+  })
+})

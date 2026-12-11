@@ -18,6 +18,7 @@ import { applyGlossary } from '../../src/lib/glossary'
 import { parseNames, type NameEntry } from '../../src/lib/onDevice'
 import { joinTranslation, planTranslation } from '../../src/lib/translatePlan'
 import { gemmaTranslate, nllbTranslate, type Translate } from '../../src/lib/translators'
+import { nllbPieces } from '../../src/lib/onDevice'
 import { chrf, corpusChrf } from '../lib/chrf'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -95,6 +96,28 @@ const CONFIGS: Record<string, { about: string; run: () => Promise<Map<number, st
   'gemma-q4f16-ctx-raw': { about: 'TranslateGemma 4B q4f16 (CPU), v1.4 context (3 previous lines) + names, colloquial Persian as it is', run: async () => { const g = await gemmaModel('q4f16'); return v14(gemmaTranslate(g.tok, g.model, { prepare: (t, l) => applyGlossary(t, l) })) } },
   'gemma-q4f16-v14': { about: 'TranslateGemma 4B q4f16 (CPU), v1.4: context + names + idioms rewritten as their meaning', run: async () => { const g = await gemmaModel('q4f16'); return v14(gemmaTranslate(g.tok, g.model)) } },
   'gemma-q4-v14': { about: 'TranslateGemma 4B q4 (fp32 maths, CPU), v1.4', run: async () => { const g = await gemmaModel('q4'); return v14(gemmaTranslate(g.tok, g.model)) } },
+  // v1.8, brief phase 3.3: permissively licensed alternatives to NLLB (CC BY-NC), same v1.4 preparation as nllb-v14
+  'm2m100-v14': { about: 'M2M100 418M (Meta, MIT) int8 (q8), Xenova ONNX, v1.4 preparation', run: async () => v14(pieceTranslate(await genericPipe('Xenova/m2m100_418M'), { src_lang: 'fa', tgt_lang: 'en' })) },
+  'opusmul-v14': { about: 'OPUS-MT mul-en (Helsinki-NLP, Apache-2.0) int8 (q8), Xenova ONNX, v1.4 preparation', run: async () => v14(pieceTranslate(await genericPipe('Xenova/opus-mt-mul-en'), {})) },
+}
+const genericPipe = (id: string) => {
+  if (!loaded.has(id)) loaded.set(id, pipeline('translation', id, { dtype: 'q8' as any }))
+  return loaded.get(id)!
+}
+/** Like the app's NLLB translator (colloquial rewrite, one piece per call), for any transformers.js translation model. */
+function pieceTranslate(pipe: any, langArgs: Record<string, string>): Translate {
+  return async (spoken, _target, texts) => {
+    const out: string[] = []
+    for (const text of texts) {
+      const parts: string[] = []
+      for (const piece of nllbPieces(text, spoken)) {
+        const r = await pipe([piece], { ...langArgs, max_new_tokens: Math.min(200, Math.ceil(piece.split(/\s+/).length * 3.5) + 10), no_repeat_ngram_size: 4 })
+        parts.push(String((Array.isArray(r) ? r[0] : r)?.translation_text ?? '').trim())
+      }
+      out.push(parts.filter(Boolean).join(' '))
+    }
+    return out
+  }
 }
 /** the v1.3.3 NLLB worker: one piece per call, no colloquial rewrite */
 function oneByOneNllb(nllb: any): Translate {

@@ -175,3 +175,8 @@ footer { display: grid; justify-items: center; gap: 0; } .ver { color: var(--mut
 .sync-row button { min-height: 44px; }
 .row-check { margin: 0; font-size: .85rem; color: var(--warn, #9a5b00); overflow-wrap: anywhere; }
 .only-check { margin: 4px 0 8px; }
+/* v1.8: AI translation recommended (still opt-in) */
+.ai.recommended { border-color: var(--accent); border-width: 2px; }
+.ai-badge { margin: 0; font-weight: 600; color: var(--accent); }
+.ai-choice { margin: 0; padding-inline-start: 1.2em; display: grid; gap: 4px; font-size: .9rem; color: var(--muted); }
+.ai-choice strong { color: var(--text); }

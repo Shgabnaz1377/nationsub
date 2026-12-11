@@ -1,6 +1,11 @@
 /** Strings added in v1.5 (timing tools, speech detector, quality harness). They override same-named keys in i18n.ts. */
 export const timingStrings: Record<'en' | 'it' | 'fa', Record<string, string>> = {
   en: {
+    aiRecommended: 'Recommended for Persian → English: AI translation',
+    aiChoiceLocalTitle: 'Off (default):',
+    aiChoiceLocal: 'translated on this computer, nothing leaves it. Line by line, so slang, idioms and names often come out literal.',
+    aiChoiceAiTitle: 'On:',
+    aiChoiceAi: 'an AI reads whole scenes with the lines before them, the story so far and the names, like a human subtitler. Only the subtitle text is sent (never the video or its sound), to Google Gemini (free key; on the free tier Google may use it to improve its products) or Anthropic Claude (paid).',
     modelHost: 'Models from {h}',
     modelHostFailed: 'not reachable: {f}',
     onlyCheck: 'Show only cues to check ({n})',
@@ -30,6 +35,11 @@ export const timingStrings: Record<'en' | 'it' | 'fa', Record<string, string>> =
     syncKeys: 'Keys: [ sets the start of the selected cue to the video’s time, ] sets its end.',
   },
   it: {
+    aiRecommended: 'Consigliata dal persiano all’inglese: la traduzione con IA',
+    aiChoiceLocalTitle: 'Spenta (predefinito):',
+    aiChoiceLocal: 'tradotto su questo computer, nulla esce. Riga per riga, quindi gergo, modi di dire e nomi spesso escono alla lettera.',
+    aiChoiceAiTitle: 'Accesa:',
+    aiChoiceAi: 'un’IA legge scene intere con le righe precedenti, la storia fin qui e i nomi, come un sottotitolatore. Si invia solo il testo dei sottotitoli (mai il video o l’audio), a Google Gemini (chiave gratuita; nel piano gratuito Google può usarlo per migliorare i suoi prodotti) o ad Anthropic Claude (a pagamento).',
     modelHost: 'Modelli da {h}',
     modelHostFailed: 'non raggiungibile: {f}',
     onlyCheck: 'Mostra solo i sottotitoli da controllare ({n})',
@@ -59,6 +69,11 @@ export const timingStrings: Record<'en' | 'it' | 'fa', Record<string, string>> =
     syncKeys: 'Tasti: [ mette l’inizio del sottotitolo scelto al tempo del video, ] la fine.',
   },
   fa: {
+    aiRecommended: 'پیشنهاد برای فارسی ← انگلیسی: ترجمه با هوش مصنوعی',
+    aiChoiceLocalTitle: 'خاموش (پیش‌فرض):',
+    aiChoiceLocal: 'روی همین رایانه ترجمه می‌شود و چیزی بیرون نمی‌رود. خط به خط، پس زبان محاوره، اصطلاحات و نام‌ها اغلب تحت‌اللفظی درمی‌آیند.',
+    aiChoiceAiTitle: 'روشن:',
+    aiChoiceAi: 'یک هوش مصنوعی کل صحنه را با خط‌های قبلی، خلاصهٔ داستان تا اینجا و نام‌ها می‌خواند، مثل یک زیرنویس‌نویس. فقط متن زیرنویس فرستاده می‌شود (هرگز ویدیو یا صدای آن)، به Google Gemini (کلید رایگان؛ در نسخهٔ رایگان گوگل ممکن است از آن برای بهتر کردن محصولاتش استفاده کند) یا Anthropic Claude (پولی).',
     modelHost: 'مدل‌ها از {h}',
     modelHostFailed: 'در دسترس نبود: {f}',
     onlyCheck: 'فقط زیرنویس‌هایی که باید بررسی شوند ({n})',
