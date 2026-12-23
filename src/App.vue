@@ -100,7 +100,7 @@ function setRowText(c: Cue, v: string) {
 }
 const translationPending = (c: Cue) => showingTranslated.value && c.translation === undefined
 // ---- cues to check (src/lib/checks.ts): flagged rows, and a filter that shows only them ----
-const checksOf = (c: Cue) => (c.pending ? [] : cueChecks(c, hasTranslation.value ? target.value : null))
+const checksOf = (c: Cue) => (c.pending ? [] : cueChecks(c, hasTranslation.value ? target.value : null, spokenResult.value || undefined))
 const toCheck = computed(() => tracks.original.filter((c) => checksOf(c).length).length)
 const onlyCheck = ref(false)
 const listedCues = computed(() => (onlyCheck.value ? tracks.original.filter((c) => checksOf(c).length) : cues.value))
