@@ -8,6 +8,7 @@ import { pinnedFetch, revisionOf } from '../lib/mirror'
 import { hostedFetch } from '../lib/hosts'
 import { installModelCache } from '../lib/modelCache'
 import { LANGUAGES, toWhisper } from '../lib/languages'
+import { pickLanguage } from '../lib/detect'
 import type { StartRequest, WindowRequest, WorkerEvent, WorkerRequest } from '../lib/protocol'
 import { isSilent, keepChunks, shiftChunks } from '../lib/windows'
 import { detectSpeech, hasSpeechIn, VAD_MODEL, type VadModel } from '../lib/vad'
@@ -75,20 +76,8 @@ async function detectLanguage(asr: Awaited<ReturnType<typeof loadWhisper>>, audi
   const out = await asr.model({ ...inputs, decoder_input_ids })
   const logits = out.logits.data as Float32Array // [1,1,vocab]
   const supported = LANGUAGES.map((l) => ({ code: l.code, id: gen.lang_to_id[`<|${l.code}|>`] as number }))
-  let best = supported[0]!
-  let bestScore = -Infinity
-  let sum = 0
-  const scores: number[] = []
-  for (const s of supported) {
-    const v = logits[s.id] ?? -Infinity
-    scores.push(v)
-    if (v > bestScore) {
-      bestScore = v
-      best = s
-    }
-  }
-  for (const v of scores) sum += Math.exp(v - bestScore)
-  return { lang: best.code, confident: 1 / sum > 0.6 }
+  const pick = pickLanguage(logits, supported)
+  return { lang: pick.lang, confident: pick.confident }
 }
 
 async function transcribe(asr: Awaited<ReturnType<typeof loadWhisper>>, audio: Float32Array, lang: string) {

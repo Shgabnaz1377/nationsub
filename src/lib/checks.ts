@@ -1,3 +1,4 @@
+import { isSupported, scriptShare } from './languages'
 /**
  * "Cues to check": the reasons a person should look at a cue, so a film can be reviewed in minutes instead of watched
  * whole. Pure; unit-tested in tests/checks.test.ts.
@@ -19,17 +20,14 @@ export type CheckReason =
   /** the translation is empty, or still in the spoken language */
   | 'noTranslation'
 
-const ARABIC = /[؀-ۿ]/g
-
 /** Why this cue should be checked (empty = fine). `target` is the subtitle language when the cue is translated. */
 export function cueChecks(c: Cue, target: string | null): CheckReason[] {
   const out = new Set<CheckReason>()
   for (const f of c.flags ?? []) out.add(f)
   if (target && c.translation !== undefined) {
     const tr = c.translation.trim()
-    const letters = (tr.match(/\p{L}/gu) ?? []).length
-    const arabic = (tr.match(ARABIC) ?? []).length
-    if (!tr || (target !== 'fa' && letters && arabic / letters > 0.5) || tr.replace(/\s+/g, ' ') === c.text.trim().replace(/\s+/g, ' ')) out.add('noTranslation')
+    // "still in the source language": most letters are not in the subtitle language's writing system
+    if (!tr || (isSupported(target) && scriptShare(tr, target) < 0.5) || tr.replace(/\s+/g, ' ') === c.text.trim().replace(/\s+/g, ' ')) out.add('noTranslation')
     else if (readingChars(tr) / Math.max(0.001, c.end - c.start) > maxCpsFor(target) + 1e-6) out.add('tooFast')
   }
   return [...out]

@@ -15,6 +15,9 @@ const CREDIT_PREFIXES = [
   'subtitles by', 'subtitled by', 'subtitle by', 'translated by', 'captions by', 'transcribed by', 'transcript by',
   'sottotitoli a cura di', 'sottotitoli creati dalla comunità amara org', 'sottotitoli di', 'traduzione di', 'sottotitoli e revisione a cura di',
   'amara org',
+  'subtítulos realizados por la comunidad de amara org', 'subtítulos por', 'sous titres réalisés par la communauté d amara org', 'sous titres par', 'sous titrage',
+  'untertitel der amara org community', 'untertitel im auftrag des zdf', 'untertitel von', 'legendas pela comunidade amara org', 'legendas por',
+  'субтитры сделал', 'субтитры создавал', 'редактор субтитров', 'altyazı',
 ]
 const OUTROS = [
   'ممنون که تماشا کردید', 'مرسی که تماشا کردید', 'ممنون از تماشای شما', 'با تشکر از تماشای شما', 'ممنون از توجه شما',
@@ -22,6 +25,9 @@ const OUTROS = [
   'thank you for watching', 'thanks for watching', 'thank you so much for watching', 'please subscribe', 'please like and subscribe',
   'like and subscribe', 'dont forget to subscribe', 'subscribe to my channel', 'see you in the next video',
   'grazie per la visione', 'grazie a tutti per la visione', 'iscriviti al canale', 'grazie per aver guardato',
+  'gracias por ver el video', 'gracias por ver', 'suscríbete al canal', 'merci d avoir regardé cette vidéo', 'merci d avoir regardé', 'abonnez vous',
+  'vielen dank fürs zuschauen', 'danke fürs zuschauen', 'obrigado por assistir', 'спасибо за просмотр', 'подписывайтесь на канал', 'izlediğiniz için teşekkürler',
+  'شكرا على المشاهدة', 'اشترك في القناة',
 ].map((p) => normalizeForScoring(p))
 const PREFIXES = CREDIT_PREFIXES.map((p) => normalizeForScoring(p))
 

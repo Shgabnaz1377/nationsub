@@ -1,0 +1,47 @@
+name: Language detection lab (manual)
+
+# v1.9 offers 24 languages, so auto-detect now chooses among all of them. Does it still pick Persian, and as surely?
+# Runs the app's own detection (src/lib/detect.ts) on real read speech from Google FLEURS (CC BY 4.0) with
+# whisper-base and whisper-small (the models of Fast and Better without WebGPU), with 3 and with all candidates.
+# Nothing is shipped from this lab; the report is in the job summary.
+on:
+  workflow_dispatch:
+    inputs:
+      n:
+        description: 'Clips per language'
+        default: '15'
+  push:
+    branches: ['detectlab/**']
+
+permissions:
+  contents: read
+
+jobs:
+  lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: FLEURS test clips (fa, ar, ur, ps, tg, en, it, es, tr, ru)
+        run: |
+          N='${{ inputs.n || '15' }}'
+          HF=https://huggingface.co/datasets/google/fleurs/resolve/main/data
+          for pair in fa:fa_ir ar:ar_eg ur:ur_pk ps:ps_af tg:tg_tj en:en_us it:it_it es:es_419 tr:tr_tr ru:ru_ru; do
+            code=${pair%%:*}; cfg=${pair#*:}
+            mkdir -p "$RUNNER_TEMP/fleurs/$code" "$RUNNER_TEMP/tmp-$code"
+            if curl -fsSL "$HF/$cfg/audio/test.tar.gz" | tar -xz -C "$RUNNER_TEMP/tmp-$code"; then
+              find "$RUNNER_TEMP/tmp-$code" -name '*.wav' | sort | head -n "$N" | xargs -I{} mv {} "$RUNNER_TEMP/fleurs/$code/"
+            else
+              echo "::warning::FLEURS $cfg could not be downloaded"
+            fi
+            rm -rf "$RUNNER_TEMP/tmp-$code"
+          done
+          du -sh "$RUNNER_TEMP/fleurs"/*
+      - run: node --experimental-strip-types --no-warnings scripts/lab/detect-lab.ts "$RUNNER_TEMP/fleurs" --n '${{ inputs.n || '15' }}'
+      - run: cat "$RUNNER_TEMP/fleurs/detect-report.md" >> "$GITHUB_STEP_SUMMARY"

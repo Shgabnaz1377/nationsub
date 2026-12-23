@@ -39,8 +39,7 @@ export interface AiBatchInput {
   problem?: string
 }
 
-const ENGLISH_NAME: Record<string, string> = { en: 'English', it: 'Italian', fa: 'Persian (Farsi)' }
-const langName = (code: string) => ENGLISH_NAME[code] ?? getLanguage(code).native
+const langName = (code: string) => getLanguage(code).english
 
 /** The stable part (same for every batch of a film, so providers can cache it). */
 export function systemPrompt(from: string, to: string): string {

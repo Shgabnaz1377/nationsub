@@ -4,7 +4,7 @@ import '@fontsource/vazirmatn/400.css'
 import '@fontsource/vazirmatn/700.css'
 import Logo from './components/Logo.vue'
 import { t, uiLang, setUiLang, uiDir, UI_STRINGS } from './i18n'
-import { LANGUAGES, getLanguage, guessTextLanguage, isRtl } from './lib/languages'
+import { CORE_LANGUAGES, LANGUAGES, getLanguage, guessTextLanguage, isRtl } from './lib/languages'
 import { AudioDecodeError } from './lib/audio'
 import { bestTranslatorAvailable, defaultQuality, needsNllb, translatorChoice, translatorPlan, whisperChoice, type AvoidList, type DeviceCaps, type Quality, type Translator } from './lib/config'
 import { detectCaps } from './lib/device'
@@ -976,6 +976,11 @@ const shownFiles = computed(() => Object.entries(files).filter(([, f]) => stage.
 const spokenName = computed(() => (detected.value ? getLanguage(detected.value.lang).native : ''))
 const guessName = computed(() => (detected.value ? getLanguage(detected.value.guess).native : ''))
 const unsure = computed(() => !!detected.value && !detected.value.confident)
+/** one-tap buttons when detection is not sure: its guess, the last choice and the app's three; the rest in a list */
+const quickLangs = computed(() => {
+  const codes = [...new Set([detected.value?.guess, lastSpoken(), ...CORE_LANGUAGES].filter((c): c is string => !!c && LANGUAGES.some((l) => l.code === c)))]
+  return codes.map((c) => getLanguage(c))
+})
 const fraction = computed(() => (progress.value.total ? Math.min(1, progress.value.done / progress.value.total) : 0))
 const progressLine = computed(() => {
   const p = progress.value
@@ -1182,7 +1187,11 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
 </p>
               <p class="hint">{{ t('detectSetByHand') }}</p>
               <div class="actions">
-                <button v-for="l in LANGUAGES" :key="l.code" class="ghost" :data-test="'set-lang-' + l.code" @click="restartWithLanguage(l.code)">{{ l.native }}</button>
+                <button v-for="l in quickLangs" :key="l.code" class="ghost" :data-test="'set-lang-' + l.code" @click="restartWithLanguage(l.code)">{{ l.native }}</button>
+                <select class="other-lang" :aria-label="t('otherLanguage')" data-test="set-lang-other" @change="restartWithLanguage(($event.target as HTMLSelectElement).value)">
+                  <option value="" selected disabled>{{ t('otherLanguage') }}</option>
+                  <option v-for="l in LANGUAGES.filter((x) => !quickLangs.includes(x))" :key="l.code" :value="l.code">{{ l.native }}</option>
+                </select>
               </div>
             </div>
             <p v-if="modelHost && (stage === 'loading' || modelHost.failed)" class="hint" data-test="model-host">{{ t('modelHost', { h: modelHost.host }) }}<template v-if="modelHost.failed"> · {{ t('modelHostFailed', { f: modelHost.failed }) }}</template></p>
