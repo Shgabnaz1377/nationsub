@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { burnedName, cueIndexAt, fitLines } from '../src/lib/burn'
+import { burnedName, cueIndexAt, drawCue, fitLines } from '../src/lib/burn'
 import type { Cue } from '../src/lib/segments'
 
 const cues: Cue[] = [
@@ -40,5 +40,33 @@ describe('burnedName', () => {
   it('names the copy after the film and the language', () => {
     expect(burnedName('My Film.mkv', 'fa', 'mp4')).toBe('My Film.fa-subtitled.mp4')
     expect(burnedName('a:b.mov', 'en', 'webm')).toBe('a_b.en-subtitled.webm')
+  })
+})
+
+describe('drawCue', () => {
+  /** a canvas that only records where text is written */
+  function fakeCtx() {
+    const ys: number[] = []
+    const ctx = {
+      font: '', textAlign: '', textBaseline: '', direction: '', lineJoin: '', lineWidth: 0, strokeStyle: '', fillStyle: '',
+      measureText: (s: string) => ({ width: s.length * 10 }),
+      strokeText: () => {},
+      fillRect: () => {},
+      fillText: (_: string, __: number, y: number) => ys.push(y),
+    }
+    return { ctx: ctx as unknown as CanvasRenderingContext2D, ys }
+  }
+  it('puts the text near the bottom, or near the top when asked', () => {
+    const bottom = fakeCtx()
+    drawCue(bottom.ctx, 'one\ntwo', 1280, 720, { size: 'medium', box: false })
+    expect(bottom.ys).toHaveLength(2)
+    expect(bottom.ys[1]).toBe(720 - Math.round(720 * 0.06))
+    expect(bottom.ys[0]).toBeLessThan(bottom.ys[1]!)
+    const top = fakeCtx()
+    drawCue(top.ctx, 'one\ntwo', 1280, 720, { size: 'medium', box: false, top: true })
+    const px = Math.round(720 * 0.055)
+    expect(top.ys[0]).toBe(Math.round(720 * 0.06) + px) // the first line's letters start 6% from the top
+    expect(top.ys[1]).toBeGreaterThan(top.ys[0]!)
+    expect(top.ys[1]).toBeLessThan(720 / 3)
   })
 })

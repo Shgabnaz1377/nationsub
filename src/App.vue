@@ -426,6 +426,7 @@ function attachVideo(e: Event) {
 const burnSource = computed(() => file.value ?? attachedVideo.value)
 const burnSize = ref<BurnSize>('medium')
 const burnBox = ref(false)
+const burnTop = ref(false)
 const burnRunning = ref(false)
 const burnFraction = ref(0)
 const burnNote = ref('')
@@ -464,7 +465,7 @@ async function burn() {
       }
     }
     burnJob = await prepareBurn({
-      file: src, cues: cuesNow, style: { size: burnSize.value, box: burnBox.value }, writable: writable ?? undefined,
+      file: src, cues: cuesNow, style: { size: burnSize.value, box: burnBox.value, top: burnTop.value }, writable: writable ?? undefined,
       onProgress: (p) => { burnFraction.value = p },
       onAudio: (a) => { audio = a },
     }, plan)
@@ -1305,6 +1306,7 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
                 </select>
               </label>
               <label class="check"><input v-model="burnBox" type="checkbox" :disabled="burnRunning" data-test="burn-box" /><span>{{ t('burnBox') }}</span></label>
+              <label class="check"><input v-model="burnTop" type="checkbox" :disabled="burnRunning" data-test="burn-top" /><span>{{ t('burnTop') }}</span></label>
             </div>
             <p v-if="burnBig" class="hint warn" data-test="burn-big">{{ t('burnBig') }}</p>
             <div class="actions">

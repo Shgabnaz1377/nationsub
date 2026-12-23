@@ -16,8 +16,10 @@ export interface BurnStyle {
   size: BurnSize
   /** a dark box behind the text (easier to read on bright scenes) instead of only an outline */
   box: boolean
+  /** at the top of the picture, for films that already have text at the bottom */
+  top?: boolean
 }
-export const DEFAULT_STYLE: BurnStyle = { size: 'medium', box: false }
+export const DEFAULT_STYLE: BurnStyle = { size: 'medium', box: false, top: false }
 /** text height as a share of the frame height */
 const SIZE_SHARE: Record<BurnSize, number> = { small: 0.045, medium: 0.055, large: 0.068 }
 
@@ -61,7 +63,7 @@ export function fitLines(text: string, maxWidth: number, measure: (s: string) =>
 
 type Ctx = OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D
 
-/** Draw one cue at the bottom of a `w`×`h` frame. */
+/** Draw one cue at the bottom (or the top) of a `w`×`h` frame. */
 export function drawCue(ctx: Ctx, text: string, w: number, h: number, style: BurnStyle) {
   const px = Math.max(12, Math.round(h * SIZE_SHARE[style.size]))
   ctx.font = `700 ${px}px Vazirmatn, "Noto Sans", Arial, sans-serif`
@@ -70,7 +72,9 @@ export function drawCue(ctx: Ctx, text: string, w: number, h: number, style: Bur
   const lines = fitLines(text, w * 0.9, (s) => ctx.measureText(s).width)
   if (!lines.length) return
   const lineH = Math.round(px * 1.3)
-  const bottom = h - Math.round(h * 0.06)
+  const margin = Math.round(h * 0.06)
+  // baseline of the last line: 6% from the bottom, or the first line's letters 6% from the top
+  const bottom = style.top ? margin + px + (lines.length - 1) * lineH : h - margin
   const x = w / 2
   lines.forEach((line, i) => {
     const y = bottom - (lines.length - 1 - i) * lineH
