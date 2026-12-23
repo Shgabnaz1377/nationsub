@@ -85,6 +85,9 @@ describe('default quality', () => {
     expect(defaultQuality('fa')).toBe('better')
     expect(defaultQuality('en')).toBe('fast')
     expect(defaultQuality('it')).toBe('fast')
+    expect(defaultQuality('ru')).toBe('fast') // measured: Fast 21% WER
+    expect(defaultQuality('fr')).toBe('better') // measured: Fast 37% against Better 18%
+    expect(defaultQuality('nl')).toBe('better')
   })
 })
 

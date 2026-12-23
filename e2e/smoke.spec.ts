@@ -260,6 +260,15 @@ test('Quality: Better by default for Persian and auto-detect, with the hint on B
   await expect(quality).toHaveValue('fast')
   await expect(page.getByTestId('better-hint')).toHaveCount(0)
   await expect(quality.locator('option[value=better]')).not.toContainText('recommended')
+  // French: Better (measured: Fast makes twice the errors), recommended by its own name, not "for Persian"
+  await page.getByTestId('spoken').selectOption('fr')
+  await expect(quality).toHaveValue('better')
+  await expect(quality.locator('option[value=better]')).toContainText('recommended for Français')
+  await expect(page.getByTestId('better-hint')).toContainText('Better is recommended for Français')
+  await expect(page.getByTestId('weak-language')).toHaveCount(0)
+  // Bengali: the page says recognition is still very weak
+  await page.getByTestId('spoken').selectOption('bn')
+  await expect(page.getByTestId('weak-language')).toContainText('very weak')
   // Persian: Better again
   await page.getByTestId('spoken').selectOption('fa')
   await expect(quality).toHaveValue('better')
