@@ -24,6 +24,18 @@ for (const [lang, scheme] of [['en', 'light'], ['fa', 'light'], ['en', 'dark']] 
     await T(page, 'row').first().click()
     await T(page, 'more-downloads').locator('summary').click()
     await T(page, 'find').locator('summary').click()
+    await T(page, 'sync-tools').locator('summary').click()
     expect(await check(page)).toEqual([])
   })
 }
+
+test('no WCAG A/AA violations with an opened subtitle file (fa)', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('nationsub:ui', 'fa'))
+  await page.goto('./')
+  const srt = '1\n00:00:01,000 --> 00:00:03,000\nسلام، حالت چطوره؟\n\n2\n00:00:04,000 --> 00:00:04,300\nخیلی کوتاه\n'
+  await T(page, 'open-subs').setInputFiles({ name: 'Film.fa.srt', mimeType: 'application/x-subrip', buffer: Buffer.from(srt, 'utf8') })
+  await expect(T(page, 'import-panel')).toBeVisible()
+  await T(page, 'sync-tools').locator('summary').click()
+  await T(page, 'fix-timing').click()
+  expect(await check(page)).toEqual([])
+})
