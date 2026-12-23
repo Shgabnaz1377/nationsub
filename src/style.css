@@ -191,3 +191,5 @@ footer { display: grid; justify-items: center; gap: 0; } .ver { color: var(--mut
 .open-subs:focus-within, .open-subs:hover { border-color: var(--accent); }
 .import-panel { margin-bottom: 10px; }
 .import-panel .actions { margin-top: 6px; }
+.burn .find-opts label:not(.check) { display: grid; gap: 4px; }
+.hint.warn { color: var(--warn, #9a5b00); }

@@ -10,6 +10,7 @@ import { bestTranslatorAvailable, defaultQuality, needsNllb, translatorChoice, t
 import { detectCaps } from './lib/device'
 import { resolveOverlaps, type Cue } from './lib/segments'
 import { downloadName, parseSubtitles, toSrt, toVtt } from './lib/subtitles'
+import { BurnError, burnedName, planBurn, prepareBurn, type BurnJob, type BurnSize } from './lib/burn'
 import { addCueAfter, bilingualCues, countMatches, deleteCue, EditHistory, mergeWithNext, replaceAll, splitCue, toPlainText, type FindOptions } from './lib/editOps'
 import { createEngine } from './lib/engine'
 import { formatClock, formatDuration, guessSeconds } from './lib/estimate'
@@ -405,12 +406,76 @@ watch(target, (to, from) => {
   notice.value = t('importTargetChanged', { l: getLanguage(from).native })
 })
 /** a video for opened subtitles, to watch them on it (the subtitles stay as they are) */
+const attachedVideo = ref<File | null>(null)
 function attachVideo(e: Event) {
   const f = (e.target as HTMLInputElement).files?.[0]
   if (!f) return
   if (videoUrl.value) URL.revokeObjectURL(videoUrl.value)
   videoUrl.value = URL.createObjectURL(f)
+  attachedVideo.value = f
 }
+
+// ---- burn the subtitles into a copy of the video (src/lib/burn.ts), on this computer ----
+const burnSource = computed(() => file.value ?? attachedVideo.value)
+const burnSize = ref<BurnSize>('medium')
+const burnBox = ref(false)
+const burnRunning = ref(false)
+const burnFraction = ref(0)
+const burnNote = ref('')
+let burnJob: BurnJob | null = null
+const canBurn = computed(() => !!burnSource.value && (phase.value === 'done' || phase.value === 'paused') && !localRunning.value && !againRunning.value && shownCues.value.some((c) => !c.pending && c.text.trim()))
+const burnBig = computed(() => (burnSource.value?.size ?? 0) > 1.5e9 && !('showSaveFilePicker' in window))
+type SavePicker = (o: { suggestedName: string; types?: Array<{ description: string; accept: Record<string, string[]> }> }) => Promise<{ createWritable(): Promise<FileSystemWritableFileStream> }>
+async function burn() {
+  const src = burnSource.value
+  if (!src || burnRunning.value) return
+  error.value = ''; burnNote.value = ''
+  burnRunning.value = true
+  burnFraction.value = 0
+  let writable: FileSystemWritableFileStream | null = null
+  let audio = 'none' as 'kept' | 'dropped' | 'none'
+  void acquireWakeLock()
+  acquireWebLock()
+  try {
+    await document.fonts?.load('700 40px Vazirmatn').catch(() => undefined)
+    const cuesNow = shownCues.value.filter((c) => !c.pending).map((c) => ({ ...c }))
+    const lang = viewLang.value
+    // look at the file first (container and codec decide the name), then ask where to save it
+    const plan = await planBurn(src)
+    const name = burnedName(src.name, lang, plan.ext)
+    const picker = (window as unknown as { showSaveFilePicker?: SavePicker }).showSaveFilePicker
+    if (picker) {
+      try {
+        const handle = await picker({ suggestedName: name, types: [{ description: plan.ext.toUpperCase(), accept: { [plan.mime]: ['.' + plan.ext] } }] })
+        writable = await handle.createWritable()
+      } catch (e) {
+        if (e instanceof DOMException && e.name === 'AbortError') return // the user closed the dialog
+        writable = null // no permission (e.g. the click is too long ago): build it in memory instead
+      }
+    }
+    burnJob = await prepareBurn({
+      file: src, cues: cuesNow, style: { size: burnSize.value, box: burnBox.value }, writable: writable ?? undefined,
+      onProgress: (p) => { burnFraction.value = p },
+      onAudio: (a) => { audio = a },
+    }, plan)
+    const blob = await burnJob.run()
+    if (writable) await writable.close().catch(() => undefined)
+    writable = null
+    if (blob) download(name, blob)
+    burnNote.value = t(blob ? 'burnDone' : 'burnSaved', { f: name }) + (audio === 'dropped' ? ' ' + t('burnNoSound') : '')
+  } catch (e) {
+    if (writable) await writable.abort().catch(() => undefined)
+    if (e instanceof BurnError) {
+      if (e.code === 'cancelled') burnNote.value = t('burnCancelled')
+      else error.value = t(({ noVideo: 'burnNoVideo', noEncoder: 'burnNoEncoder', cannotRead: 'burnCannotRead' } as const)[e.code], { m: e.message })
+    } else error.value = t('burnFailed', { m: e instanceof Error ? e.message : String(e) })
+  } finally {
+    burnJob = null
+    burnRunning.value = false
+    releaseWakeLock()
+  }
+}
+function cancelBurn() { void burnJob?.cancel() }
 // on-device translation of the lines that exist
 const localRunning = ref(false)
 const localStatus = ref('')
@@ -514,7 +579,7 @@ function onVisible() {
   if (!wakeLock) void acquireWakeLock()
 }
 function beforeUnload(e: BeforeUnloadEvent) {
-  if (phase.value !== 'running' && !againRunning.value && !localRunning.value) return
+  if (phase.value !== 'running' && !againRunning.value && !localRunning.value && !burnRunning.value) return
   e.preventDefault()
   e.returnValue = ''
 }
@@ -771,7 +836,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 
 // ---- editing the list by hand (src/lib/editOps.ts): split, merge, add, delete, find and replace, undo ----
 /** structure may change only while nothing writes to the list: not during a run or an AI pass */
-const canEdit = computed(() => (phase.value === 'done' || phase.value === 'paused') && !againRunning.value && !localRunning.value)
+const canEdit = computed(() => (phase.value === 'done' || phase.value === 'paused') && !againRunning.value && !localRunning.value && !burnRunning.value)
 const history = new EditHistory(200)
 const historyTick = ref(0) // makes canUndo/canRedo reactive
 const canUndo = computed(() => (historyTick.value, history.canUndo))
@@ -864,13 +929,13 @@ watch(findText, () => { findPos = -1; findNote.value = '' })
 // a new film starts with an empty history
 watch(file, () => { history.clear(); historyTick.value++; selectedId.value = null })
 
-function download(name: string, body: string) {
-  const url = URL.createObjectURL(new Blob([body], { type: 'text/plain;charset=utf-8' }))
+function download(name: string, body: string | Blob) {
+  const url = URL.createObjectURL(typeof body === 'string' ? new Blob([body], { type: 'text/plain;charset=utf-8' }) : body)
   const a = document.createElement('a')
   a.href = url
   a.download = name
   a.click()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
+  setTimeout(() => URL.revokeObjectURL(url), typeof body === 'string' ? 1000 : 60_000)
 }
 const machineNote = (translated: boolean) => {
   if (!markMachine.value) return ''
@@ -1171,6 +1236,30 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
             </div>
             <small v-if="hasBoth" class="hint">{{ t('downloadBothHint') }}</small>
           </details>
+          <details v-if="canBurn || burnRunning" class="more-dl burn" data-test="burn" :open="burnRunning">
+            <summary class="hint">🎞 {{ t('burnTitle') }}</summary>
+            <p class="hint">{{ t('burnHelp', { l: getLanguage(viewLang).native }) }}</p>
+            <div class="find-opts">
+              <label>{{ t('burnSize') }}
+                <select v-model="burnSize" :disabled="burnRunning" data-test="burn-size">
+                  <option value="small">{{ t('burnSmall') }}</option>
+                  <option value="medium">{{ t('burnMedium') }}</option>
+                  <option value="large">{{ t('burnLarge') }}</option>
+                </select>
+              </label>
+              <label class="check"><input v-model="burnBox" type="checkbox" :disabled="burnRunning" data-test="burn-box" /><span>{{ t('burnBox') }}</span></label>
+            </div>
+            <p v-if="burnBig" class="hint warn" data-test="burn-big">{{ t('burnBig') }}</p>
+            <div class="actions">
+              <button v-if="!burnRunning" class="ghost" data-test="burn-start" @click="burn">{{ t('burnStart') }}</button>
+              <button v-else class="ghost" data-test="burn-cancel" @click="cancelBurn">{{ t('cancel') }}</button>
+            </div>
+            <template v-if="burnRunning">
+              <progress :value="burnFraction" max="1" data-test="burn-bar" />
+              <p class="hint" role="status">{{ t('burnProgress', { p: Math.round(burnFraction * 100) }) }}</p>
+            </template>
+          </details>
+          <p v-if="burnNote" class="hint" role="status" data-test="burn-note">{{ burnNote }}</p>
           <p v-if="phase !== 'done'" class="hint">{{ t('partialNote') }}</p>
           <section v-if="imported && inResult" class="card import-panel" data-test="import-panel">
             <p class="hint"><strong>📄 {{ subsFile?.name }}</strong></p>
