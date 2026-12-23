@@ -1012,6 +1012,8 @@ const shownFiles = computed(() => Object.entries(files).filter(([, f]) => stage.
 const spokenName = computed(() => (detected.value ? getLanguage(detected.value.lang).native : ''))
 const guessName = computed(() => (detected.value ? getLanguage(detected.value.guess).native : ''))
 const unsure = computed(() => !!detected.value && !detected.value.confident)
+/** Auto-detect hears spoken Urdu as Hindi (they sound almost the same; Language detection lab, FLEURS): offer a one-tap fix. */
+const CONFUSED_WITH: Record<string, string[]> = { hi: ['ur'] }
 /** one-tap buttons when detection is not sure: its guess, the last choice and the app's three; the rest in a list */
 const quickLangs = computed(() => {
   const codes = [...new Set([detected.value?.guess, lastSpoken(), ...CORE_LANGUAGES].filter((c): c is string => !!c && LANGUAGES.some((l) => l.code === c)))]
@@ -1215,7 +1217,9 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
             <p v-if="wasHidden" class="notice warn" role="status" data-test="was-hidden">{{ t('wasHidden') }}</p>
             <p v-if="aiOn && aiProgress" class="hint" data-test="ai-progress">{{ aiProgress }}</p>
             <p v-if="aiOn && aiModelInUse" class="hint" data-test="ai-model-in-use">{{ t('aiModelInUse', { m: aiModelInUse }) }}</p>
-            <p v-if="detected && detected.confident" class="hint" data-test="detected">{{ t('detected', { l: spokenName }) }}</p>
+            <p v-if="detected && detected.confident" class="hint" data-test="detected">{{ t('detected', { l: spokenName }) }}
+              <template v-for="alt in (CONFUSED_WITH[detected.lang] ?? [])" :key="alt"> · <button class="link" :data-test="'confused-' + alt" @click="restartWithLanguage(alt)">{{ t('detectedMaybe', { l: getLanguage(alt).native }) }}</button></template>
+            </p>
             <div v-if="unsure" class="unsure" role="alert" data-test="detect-unsure">
               <p>
 <strong>{{ t('detectUnsure', { g: guessName }) }}</strong>
@@ -1306,6 +1310,10 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
           </details>
           <p v-if="burnNote" class="hint" role="status" data-test="burn-note">{{ burnNote }}</p>
           <p v-if="phase !== 'done'" class="hint">{{ t('partialNote') }}</p>
+          <p v-if="phase !== 'running' && detected && detected.confident && CONFUSED_WITH[detected.lang]" class="hint" data-test="detected-after">
+            {{ t('detected', { l: spokenName }) }}
+            <template v-for="alt in CONFUSED_WITH[detected.lang]" :key="alt"> · <button class="link" :data-test="'confused-after-' + alt" @click="restartWithLanguage(alt)">{{ t('detectedMaybe', { l: getLanguage(alt).native }) }}</button></template>
+          </p>
           <section v-if="imported && inResult" class="card import-panel" data-test="import-panel">
             <p class="hint"><strong>📄 {{ subsFile?.name }}</strong></p>
             <div class="controls">

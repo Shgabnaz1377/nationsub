@@ -195,3 +195,4 @@ footer { display: grid; justify-items: center; gap: 0; } .ver { color: var(--mut
 .hint.warn { color: var(--warn, #9a5b00); }
 .unsure .other-lang { flex: 1 1 9rem; min-height: 44px; }
 @media (hover: none) { .keys { display: none; } }
+button.link { background: none; border: none; padding: 0; min-height: 0; color: var(--accent); text-decoration: underline; cursor: pointer; font: inherit; }
