@@ -10,12 +10,11 @@ import { bestTranslatorAvailable, defaultQuality, needsNllb, translatorChoice, t
 import { detectCaps } from './lib/device'
 import { resolveOverlaps, type Cue } from './lib/segments'
 import { downloadName, parseSubtitles, toSrt, toVtt } from './lib/subtitles'
-import { BurnError, burnedName, planBurn, prepareBurn, type BurnJob, type BurnSize } from './lib/burn'
+import type { BurnJob, BurnSize } from './lib/burn'
 import { addCueAfter, bilingualCues, countMatches, deleteCue, EditHistory, mergeWithNext, replaceAll, splitCue, toPlainText, type FindOptions } from './lib/editOps'
 import { createEngine } from './lib/engine'
 import { formatClock, formatDuration, guessSeconds } from './lib/estimate'
 import { SubtitleJob, type Progress, type Tracks } from './lib/job'
-import { openAudioSource } from './lib/source'
 import { resumeKey, resumeStore, type ResumeRecord } from './lib/resumeStore'
 import { HOP_S, windowCount } from './lib/windows'
 import { applyMap, scaleOf, shiftCues, syncLine, type SyncPoint } from './lib/sync'
@@ -313,6 +312,7 @@ async function setFile(f: File | undefined | null) {
   phase.value = 'idle'
   probe.value = null
   try {
+    const { openAudioSource } = await import('./lib/source') // Mediabunny: loaded when a file is opened, not with the page
     const src = await openAudioSource(f) // reads only the file's header
     probe.value = { duration: src.duration }
     src.dispose()
@@ -426,6 +426,7 @@ let burnJob: BurnJob | null = null
 const canBurn = computed(() => !!burnSource.value && (phase.value === 'done' || phase.value === 'paused') && !localRunning.value && !againRunning.value && shownCues.value.some((c) => !c.pending && c.text.trim()))
 const burnBig = computed(() => (burnSource.value?.size ?? 0) > 1.5e9 && !('showSaveFilePicker' in window))
 type SavePicker = (o: { suggestedName: string; types?: Array<{ description: string; accept: Record<string, string[]> }> }) => Promise<{ createWritable(): Promise<FileSystemWritableFileStream> }>
+let burnMod: typeof import('./lib/burn') | null = null
 async function burn() {
   const src = burnSource.value
   if (!src || burnRunning.value) return
@@ -437,6 +438,8 @@ async function burn() {
   void acquireWakeLock()
   acquireWebLock()
   try {
+    burnMod = await import('./lib/burn') // Mediabunny's encoder side: loaded only when it is used
+    const { burnedName, planBurn, prepareBurn } = burnMod
     await document.fonts?.load('700 40px Vazirmatn').catch(() => undefined)
     const cuesNow = shownCues.value.filter((c) => !c.pending).map((c) => ({ ...c }))
     const lang = viewLang.value
@@ -465,7 +468,7 @@ async function burn() {
     burnNote.value = t(blob ? 'burnDone' : 'burnSaved', { f: name }) + (audio === 'dropped' ? ' ' + t('burnNoSound') : '')
   } catch (e) {
     if (writable) await writable.abort().catch(() => undefined)
-    if (e instanceof BurnError) {
+    if (burnMod && e instanceof burnMod.BurnError) {
       if (e.code === 'cancelled') burnNote.value = t('burnCancelled')
       else error.value = t(({ noVideo: 'burnNoVideo', noEncoder: 'burnNoEncoder', cannotRead: 'burnCannotRead' } as const)[e.code], { m: e.message })
     } else error.value = t('burnFailed', { m: e instanceof Error ? e.message : String(e) })

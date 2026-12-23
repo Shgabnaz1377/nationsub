@@ -8,7 +8,7 @@ import { resumeKey, resumeStore, type ResumeRecord } from './resumeStore'
 import { wrapText, type Cue } from './segments'
 import { AudioDecodeError } from './audio'
 import { TranslatorUnavailableError } from './translatorChain'
-import { openAudioSource, type AudioSource } from './source'
+import type { AudioSource } from './source'
 import { translateCueBatch } from './cueTranslate'
 import type { ContextLine } from './contextPlan'
 import type { NameEntry } from './onDevice'
@@ -518,7 +518,9 @@ export class SubtitleJob {
     this.aiError = null
     const { file, engine } = this.o
     const stats = import.meta.env.VITE_MOCK_WORKER ? (window.__nationsubStats = { peakBuffered: 0, windows: 0, maxAhead: 0 }) : null
-    const source = (this.source = await (this.o.openSource ?? openAudioSource)(file)) // throws AudioDecodeError
+    // the file reader (Mediabunny) is loaded only when a film is opened: the first page load stays small
+    const open = this.o.openSource ?? (await import('./source')).openAudioSource
+    const source = (this.source = await open(file)) // throws AudioDecodeError
     if (this.cancelled) return this.stop()
     if (source.duration !== null) this.duration = source.duration
 
