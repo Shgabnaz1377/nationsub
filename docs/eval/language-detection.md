@@ -48,3 +48,24 @@ Run on GitHub Actions with `.github/workflows/detect-lab.yml` and `scripts/lab/d
 - **Tajik is heard as Persian** on every clip. Tajik is Persian written in Cyrillic, so Whisper picks the Persian label. Set Tajik by hand. The app does not offer "maybe Tajik" on Persian, because that would show on every Persian video, the app's main language.
 - **Pashto is weak**: 9 of 15 right, and mostly not sure (3 to 5 of 15), so the app usually asks. Set Pashto by hand.
 - The languages not in this table (Armenian, Azerbaijani, Bengali, Dutch, French, German, Greek, Hebrew, Indonesian, Polish, Portuguese, Romanian, Swedish, Ukrainian, Vietnamese) were offered as candidates but not measured as spoken languages.
+
+## When the language is set by hand: which alphabet?
+
+Measured with the Script lab (`.github/workflows/script-lab.yml`, `scripts/lab/script-lab.ts`, 23 December 2026): the first 5 FLEURS test clips per language, the language forced as the app does when it is set by hand, and the share of letters in the language's own alphabet.
+
+| model | spoken (set by hand) | own alphabet | the other one |
+|---|---|---|---|
+| whisper-base (Fast) | Persian | 100% Arabic script | 0% Cyrillic |
+| whisper-base (Fast) | Urdu | 100% Arabic script | 0% Devanagari |
+| whisper-base (Fast) | Tajik | 0% Cyrillic (written in Latin letters) | 0% Arabic script |
+| whisper-base (Fast) | Pashto | 20% Arabic script (mostly Latin letters) | – |
+| whisper-base (Fast) | Hindi | 0% Devanagari | 19% Arabic script (Urdu) |
+| whisper-small (Better) | Persian | 100% Arabic script | 0% Cyrillic |
+| whisper-small (Better) | Urdu | 100% Arabic script | 0% Devanagari |
+| whisper-small (Better) | Tajik | 100% Cyrillic | 0% Arabic script |
+| whisper-small (Better) | Pashto | 60% Arabic script | – |
+| whisper-small (Better) | Hindi | 100% Devanagari | 0% Arabic script |
+
+- Set by hand, **Urdu is written in Urdu script** with both models, and **Tajik in Cyrillic with Better**.
+- **Fast is not usable for Tajik, Pashto and Hindi**: it writes them in Latin letters or the wrong script. These languages already start on Better. If Fast is chosen anyway, the app now says Better is recommended, and *Cues to check* flags every line that is mostly not in the language's own alphabet ("not in the language's own alphabet").
+- The words are rough even when the alphabet is right: these are small models on read speech. The samples in the run show many wrong words for Pashto, Tajik and Hindi.

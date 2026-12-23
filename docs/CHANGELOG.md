@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **Wrong alphabet:** *Cues to check* flags an original line that is mostly not in its language's own alphabet. Measured with the new *Script lab* on FLEURS: with the language set by hand, Fast writes Tajik and Pashto in Latin letters and Hindi in Urdu script, while Better writes Tajik in Cyrillic, Hindi in Devanagari and Urdu in Urdu script. The *Better is recommended* hint now shows for every language where Fast is weak, not only Persian. `scriptShare` no longer counts Devanagari vowel signs as letters (it could go above 100%).
 - **Cues to check** also looks at the timing of the original lines as they are now: shorter than 1 s, or faster to read than the language's limit. This covers opened files that NationSub did not time, and cues changed by hand after a run.
 - **Fix timing** in the timing tools: the subtitle rules on the whole list in one press (no overlaps, a 2-frame gap, at most 7 s, long enough to read the longer of the two lines at the shown language's reading speed; the end moves into the silence after the cue, never into the next one). For opened `.srt`/`.vtt`/`.ass` files and hand edits; one Undo brings it back. Browser test on a file with an overlap and a 0.3 s cue.
 

@@ -25,6 +25,8 @@ export type Quality = 'fast' | 'better'
 
 /** Whisper base is good enough only for the languages it saw most of; everything else (and auto-detect) gets Better. */
 const FAST_IS_FINE = ['en', 'it', 'es', 'fr', 'de', 'pt', 'nl']
+/** Whisper base (Fast) is good enough only for these; elsewhere it is weak, and for Tajik, Pashto and Hindi it can even write the wrong alphabet (docs/eval/language-detection.md) */
+export const fastIsFine = (spoken: string) => FAST_IS_FINE.includes(spoken)
 export const defaultQuality = (spoken: string): Quality => (FAST_IS_FINE.includes(spoken) ? 'fast' : 'better')
 
 export interface DeviceCaps {
