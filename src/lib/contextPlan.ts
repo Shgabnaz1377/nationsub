@@ -102,12 +102,7 @@ export function splitTranslation(text: string, weights: number[]): string[] {
   let acc = 0
   const len = clean.length
   // character offset of the end of each token
-  const ends: number[] = []
-  let pos = 0
-  for (let i = 0; i < toks.length; i++) {
-    pos = joinUnits(toks.slice(0, i + 1)).length
-    ends.push(pos)
-  }
+  const ends = toks.map((_, i) => joinUnits(toks.slice(0, i + 1)).length)
   for (let k = 0; k < n - 1; k++) {
     acc += weights[k]!
     const target = (acc / total) * len

@@ -1217,7 +1217,8 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
             <p v-if="wasHidden" class="notice warn" role="status" data-test="was-hidden">{{ t('wasHidden') }}</p>
             <p v-if="aiOn && aiProgress" class="hint" data-test="ai-progress">{{ aiProgress }}</p>
             <p v-if="aiOn && aiModelInUse" class="hint" data-test="ai-model-in-use">{{ t('aiModelInUse', { m: aiModelInUse }) }}</p>
-            <p v-if="detected && detected.confident" class="hint" data-test="detected">{{ t('detected', { l: spokenName }) }}
+            <p v-if="detected && detected.confident" class="hint" data-test="detected">
+{{ t('detected', { l: spokenName }) }}
               <template v-for="alt in (CONFUSED_WITH[detected.lang] ?? [])" :key="alt"> · <button class="link" :data-test="'confused-' + alt" @click="restartWithLanguage(alt)">{{ t('detectedMaybe', { l: getLanguage(alt).native }) }}</button></template>
             </p>
             <div v-if="unsure" class="unsure" role="alert" data-test="detect-unsure">
