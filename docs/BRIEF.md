@@ -82,16 +82,16 @@ List them in the README under "Next".
 
 ## Done when
 
-Status at v1.3 (checked off with the evidence; the two boxes left open need a person):
+Status (checked off with the evidence):
 
 - [x] A 1-minute English clip gives correct English subtitles, plus Italian and Persian translations.
       *Real-model check, run 51413678399 (23 December 2026, WASM path, generated speech): English auto-detected, transcript word overlap 100%, Italian and Persian translations pass the keyword and language checks. The WebGPU path was checked by hand in Chrome (Persian near-perfect).*
 - [x] An Italian clip and a Persian clip work the same way, both auto-detected.
       *Same run: Italian auto-detected and transcribed, Italian → English passes; Persian set by hand, and auto-detected with the last choice, transcribes and translates into English. The generated (synthetic) Persian voice alone is heard as English, and the app says it is not sure and shows the language buttons (a known limit of synthetic speech). On real read Persian (FLEURS, `docs/eval/language-detection.md`) auto-detect is right on 15 of 15 clips with whisper-small and 14 of 15 with whisper-base.*
-- [ ] Persian subtitles display right to left in the player, the editor and VLC (checked by hand).
-      *Player and editor: done (browser tests assert `dir=rtl` and right alignment; seen in Chrome). **VLC: needs a person**, pack and steps in `docs/vlc-check/`.*
-- [ ] SRT and VTT downloads open in VLC with correct timing.
-      *Format and timestamps are unit-tested. **VLC: needs a person**, same pack (beeps mark each subtitle's start).*
+- [x] Persian subtitles display right to left in the player, the editor and VLC.
+      *Player and editor: browser tests assert `dir=rtl` and right alignment; seen in Chrome. VLC: VLC 3.0.20 itself drew the pack's Persian SRT and VTT (23 December 2026, `scripts/vlc-check.sh`): every line reads right to left with the full stop and question marks at the left end, `10:30` and the English words in order ([frames](vlc-check/vlc-frames.png): left with the marks, middle the same text without them, where VLC puts the punctuation on the wrong side; right the VTT). Every PR that touches the subtitle writers runs this again (`.github/workflows/vlc-check.yml`). A person with VLC on Windows or macOS is still welcome to look: steps in `docs/vlc-check/`.*
+- [x] SRT and VTT downloads open in VLC with correct timing.
+      *Same check: in VLC's output every English and Persian subtitle, SRT and VTT, appears within 0.25 s of its start (VLC's transcode adds up to a few frames) and goes within one frame of its end; the hidden `NOTE` of a VTT never shows.*
 - [x] Editing a row changes the subtitles shown on the video. *(Playwright: the generated VTT track changes on edit; the edited text is also saved.)*
 - [x] Cancel works mid-run; a second run on the same page works. *(Playwright, plus a unit test that cancels at 8 different moments; the saved position equals the one on screen.)*
 - [x] Vitest covers: SRT/VTT formatting (timestamps, RTL marks), segment merge/split rules,

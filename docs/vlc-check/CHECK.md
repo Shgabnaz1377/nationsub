@@ -1,6 +1,6 @@
 # VLC check (about 3 minutes, by hand)
 
-This is the one item of the "Done when" list that only a person can tick: how the subtitle files look in **VLC**.
+Since 23 December 2026 the cloud checks this with real VLC (3.0.20 on Linux, `scripts/vlc-check.sh`, run on every PR that changes the subtitle writers): timing, the hidden NOTE, and right-to-left Persian all pass, and [`vlc-frames.png`](vlc-frames.png) shows what VLC drew. These steps are for a person who wants to see it in VLC on Windows or macOS, where the font and text shaping can differ.
 The files here were made with NationSub's own SRT/VTT writers (`npm run vlc-pack`).
 
 ## How

@@ -198,6 +198,7 @@ npm run e2e        # Playwright smoke + phone tests with the worker mocked (no m
 npm run mirror:manifest   # refresh mirror/models.json after changing a model or precision in src/lib/config.ts (needs internet)
 npm run mirror:restore -- <downloaded releases> <output folder>   # see "If Hugging Face ever goes away"
 npm run vlc-pack   # rewrite docs/vlc-check/ (test video + subtitle files for the VLC check)
+bash scripts/vlc-check.sh   # play that pack through real VLC (cvlc + ffmpeg, not as root) and check timing and RTL
 npm run lab:translate   # real on-device translators on tests/fixtures/fa-colloquial.json, scored with chrF (downloads GBs; NATIONSUB_MODELS=<folder> for local files)
 npm run eval -- <folder with clips> [--chrome] [--target fa]   # quality harness: the real app on your clips, scored against human subtitles (docs/eval/baseline.md)
 ```
