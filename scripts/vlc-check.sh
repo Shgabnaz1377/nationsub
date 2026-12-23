@@ -23,10 +23,16 @@ edges() {
 # expected: on at 1, 4, 7, 10; off at 3.5, 6.5, 9.5 (the last one lasts to the end of the video)
 want="on 1 off 3.5 on 4 off 6.5 on 7 off 9.5 on 10"
 for s in en.srt en.vtt en-note.vtt fa.srt fa.vtt; do
-  render "$s"
-  got=$(edges "$s" | tr '\n' ' ')
-  # VLC's transcode shows a subtitle up to a few frames late; 0.35 s is well under what a viewer notices
-  if awk -v w="$want" -v g="$got" 'BEGIN{n=split(w,W," "); m=split(g,G," "); if(n!=m) exit 1; for(i=1;i<=n;i+=2){ if(W[i]!=G[i]) exit 1; d=G[i+1]-W[i+1]; if(d<-0.05||d>0.35) exit 1 } }'; then
+  # VLC's transcode, on a busy machine, now and then shows a subtitle late (seen: 0.76 s once in CI, never twice
+  # in a row). A wrong time in the file is late every time, so a late run is tried once more.
+  ok=0
+  for try in 1 2; do
+    render "$s"
+    got=$(edges "$s" | tr '\n' ' ')
+    if awk -v w="$want" -v g="$got" 'BEGIN{n=split(w,W," "); m=split(g,G," "); if(n!=m) exit 1; for(i=1;i<=n;i+=2){ if(W[i]!=G[i]) exit 1; d=G[i+1]-W[i+1]; if(d<-0.05||d>0.35) exit 1 } }'; then ok=1; break; fi
+    echo "late or missing on try $try: $got"
+  done
+  if [ $ok = 1 ]; then
     echo "PASS $s timing: $got"
   else
     echo "FAIL $s timing: got [$got] want [$want]"; fail=1
