@@ -59,13 +59,25 @@ for (const code of langs) {
 const rows = [MODELS.length === 1 ? `| language | clips | – | – | ${MODELS[0]!.split('/').pop()} WER | CER |` : '| language | clips | Fast WER | Fast CER | Better WER | Better CER |', '|---|---|---|---|---|---|']
 const results = new Map<string, Record<string, { wer: number; cer: number; n: number }>>()
 for (const spec of MODELS) {
+  // id@dtype, or id@encoder+decoder (the app's Better on WebGPU is fp16 encoder + q4 decoder)
   const [id, dtype = 'q8'] = spec.split('@') as [string, string]
-  const asr = await pipeline('automatic-speech-recognition', id, { dtype: { encoder_model: dtype, decoder_model_merged: dtype } as never, device: 'cpu' })
+  const [enc, dec = enc] = dtype.split('+') as [string, string]
+  const asr = await pipeline('automatic-speech-recognition', id, { dtype: { encoder_model: enc, decoder_model_merged: dec } as never, device: 'cpu' })
   for (const code of langs) {
     const files = readdirSync(join(root, code)).filter((f) => f.endsWith('.wav') && refs.get(code)!.has(f)).sort().slice(0, N)
     let wErr = 0, wLen = 0, cErr = 0, cLen = 0
     for (const f of files) {
-      const out = (await asr(readAudio(join(root, code, f)), { language: getLanguage(code).whisper, task: 'transcribe' } as never)) as { text: string }
+      // the app's own decoding settings (src/worker/whisper.worker.ts), so the numbers are the app's
+      const out = (await asr(readAudio(join(root, code, f)), {
+        language: getLanguage(code).whisper,
+        task: 'transcribe',
+        return_timestamps: true,
+        no_repeat_ngram_size: 4,
+        num_beams: 1,
+        do_sample: false,
+        chunk_length_s: 30,
+        stride_length_s: 5,
+      } as never)) as { text: string }
       const ref = normalise(refs.get(code)!.get(f)!)
       const hyp = normalise(out.text)
       const w = editCount(words(ref), words(hyp))

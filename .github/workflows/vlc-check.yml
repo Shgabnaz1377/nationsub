@@ -1,0 +1,30 @@
+name: VLC check
+
+# Plays NationSub's own SRT/VTT output through real VLC and checks timing, the hidden NOTE and the
+# right-to-left marks (scripts/vlc-check.sh). The frames VLC drew are kept as an artifact to look at.
+on:
+  pull_request:
+    paths: ['src/lib/subtitles.ts', 'scripts/make-vlc-pack.ts', 'scripts/vlc-check.sh', 'docs/vlc-check/**', '.github/workflows/vlc-check.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  vlc:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends vlc-bin vlc-plugin-base ffmpeg fonts-noto-core
+      - run: npm run vlc-pack # the pack, made fresh by the code in this commit
+      - run: bash scripts/vlc-check.sh docs/vlc-check "$RUNNER_TEMP/vlc"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vlc-frames
+          path: ${{ runner.temp }}/vlc/*.png
