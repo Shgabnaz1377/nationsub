@@ -96,7 +96,11 @@ for (const c of CASES) {
     await T('target').selectOption(c.target)
     await T('quality').selectOption(c.quality)
     await T('make').click()
-    if (await T('confirm-go').isVisible({ timeout: 4000 }).catch(() => false)) await T('confirm-go').click()
+    // isVisible() does not wait, so a download dialog that opens a moment after the click was missed and the run never started
+    if ((await Promise.race([
+      T('confirm-go').waitFor({ timeout: 15_000 }).then(() => 'confirm'),
+      T('progress').waitFor({ timeout: 15_000 }).then(() => 'running'),
+    ]).catch(() => '')) === 'confirm') await T('confirm-go').click()
     let detected = ''
     let flagged = false
     if (c.spoken === 'auto') {
@@ -156,6 +160,8 @@ for (const c of CASES) {
     r.status = !r.ok ? 'FAIL' : knownLimit ? 'KNOWN LIMIT' : 'PASS'
   } catch (e) {
     r.notes.push('FAILED: ' + e.message.split('\n')[0])
+    const seen = await page.locator('main').innerText().catch(() => '')
+    r.notes.push('page showed: ' + seen.replace(/\s+/g, ' ').slice(0, 400))
   }
   r.seconds = Math.round((Date.now() - t0) / 1000)
   results.push(r)
@@ -182,7 +188,11 @@ for (const c of FILM_CASES) {
       await T('range-to').fill(c.range[1])
     }
     await T('make').click()
-    if (await T('confirm-go').isVisible({ timeout: 4000 }).catch(() => false)) await T('confirm-go').click()
+    // isVisible() does not wait, so a download dialog that opens a moment after the click was missed and the run never started
+    if ((await Promise.race([
+      T('confirm-go').waitFor({ timeout: 15_000 }).then(() => 'confirm'),
+      T('progress').waitFor({ timeout: 15_000 }).then(() => 'running'),
+    ]).catch(() => '')) === 'confirm') await T('confirm-go').click()
     const outcome = await Promise.race([
       T('new-file').waitFor({ timeout: 25 * 60_000 }).then(() => 'done'),
       T('error').waitFor({ timeout: 25 * 60_000 }).then(() => 'error'),
@@ -206,6 +216,8 @@ for (const c of FILM_CASES) {
     r.status = r.ok ? 'PASS' : 'FAIL'
   } catch (e) {
     r.notes.push('FAILED: ' + e.message.split('\n')[0])
+    const seen = await page.locator('main').innerText().catch(() => '')
+    r.notes.push('page showed: ' + seen.replace(/\s+/g, ' ').slice(0, 400))
   }
   r.seconds = Math.round((Date.now() - t0) / 1000)
   results.push(r)
