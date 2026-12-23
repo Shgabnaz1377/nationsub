@@ -4,7 +4,7 @@ Subtitles for any video, in the language you want. **English, Italian and Persia
 
 Live: https://shgabnaz1377.github.io/nationsub/
 
-Version **1.8.0**. Everything below is also in `docs/CHANGELOG.md`.
+Version **1.9.0**. Everything below is also in `docs/CHANGELOG.md`.
 
 ## How to use
 
@@ -18,6 +18,22 @@ Version **1.8.0**. Everything below is also in `docs/CHANGELOG.md`.
 7. **Download** `.srt` or `.vtt` (named `<film name>.<language>.srt`). You can download what is done so far at any time.
 8. **Keep the tab in front** while it runs: Chrome slows background tabs to about a tenth of the speed (the page warns you if that happened).
 9. You can stop with **Cancel** or close the tab. Open the same film again and the page offers *Continue from 1:12:30*; nothing is lost.
+
+## Fixing subtitles by hand
+
+When a run is finished (or stopped), the list has editing tools. Select a cue by clicking it, then:
+
+* **Split** cuts it in two where the video is (or in the middle when the video is elsewhere); its text and its translation are cut at the word nearest the same point.
+* **Merge with next** joins it with the cue after it (times, text and translation).
+* **Add after** puts an empty cue in the gap after it (up to 2 s) and puts the cursor in it; **Delete** removes it.
+* **Undo / Redo** (also Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y when the cursor is not in a text box) step back through every change of the list: text typing (one step per text box), times, timing tools, split, merge, add, delete and replace. Inside a text box the browser's own undo works on that text.
+* **Find and replace** works on the language shown, with *Match case* and *Whole words* (also right for Persian: «علی» does not match inside «علیرضا»). *Find next* jumps to the next cue that has it.
+
+**More downloads:** *Both languages* (`.srt`/`.vtt` named `<film>.<spoken>-<subtitle>.srt`): each subtitle shows the original line with its translation under it, each line with its own direction marks, for learning a language or checking a translation. *Text only* (`.txt`): one line per subtitle, no times.
+
+## Subtitles you already have (.srt, .vtt)
+
+Under the drop box, **Or open a subtitle file** opens an `.srt` or `.vtt` (also when it is dropped on the video box). Nothing is transcribed: the file is read into the same editor, so it can be fixed, re-timed (timing tools, two-point sync) and downloaded again. Markup (`<i>`, `{\an8}`), cue numbers, NOTE and STYLE blocks and direction marks are dropped; broken blocks are skipped and counted. The language is guessed from the text (Persian from its script, English and Italian from common words) and can be changed. **Translate into … on this computer** translates it with the same on-device translator (downloaded once, the page shows its size first; nothing leaves the computer), or with **Translate again with AI** using your own key. Open the video too to watch them on it. Edits are saved in the browser: opening the same file again brings them back (with a button to open the file as it is instead). Downloads are named after the film (`Film.fa.srt` translated into English downloads as `Film.en.srt`), and the `.vtt` note says *machine-translated*, never *speech recognition*, because NationSub did not make the original.
 
 ## Long films
 
