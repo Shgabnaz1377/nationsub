@@ -1,0 +1,46 @@
+name: Accuracy lab (manual)
+
+# How good is the transcript in each of the 29 languages, with Fast (whisper-base) and Better (whisper-small)?
+# Real read speech from Google FLEURS (CC BY 4.0), scored against FLEURS' own transcripts (WER and CER).
+# Nothing is shipped from this lab; the report is in the job summary.
+on:
+  workflow_dispatch:
+    inputs:
+      n:
+        description: 'Clips per language'
+        default: '10'
+  push:
+    branches: ['werlab/**']
+
+permissions:
+  contents: read
+
+jobs:
+  lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: FLEURS test clips and transcripts (all 29 languages)
+        run: |
+          N='${{ inputs.n || '10' }}'
+          HF=https://huggingface.co/datasets/google/fleurs/resolve/main/data
+          for pair in en:en_us it:it_it fa:fa_ir ar:ar_eg hy:hy_am az:az_az bn:bn_in zh:cmn_hans_cn nl:nl_nl fr:fr_fr de:de_de el:el_gr he:he_il hi:hi_in id:id_id ja:ja_jp ko:ko_kr ps:ps_af pl:pl_pl pt:pt_br ro:ro_ro ru:ru_ru es:es_419 sv:sv_se tg:tg_tj tr:tr_tr uk:uk_ua ur:ur_pk vi:vi_vn; do
+            code=${pair%%:*}; cfg=${pair#*:}
+            mkdir -p "$RUNNER_TEMP/fleurs/$code" "$RUNNER_TEMP/tmp-$code"
+            if curl -fsSL "$HF/$cfg/audio/test.tar.gz" | tar -xz -C "$RUNNER_TEMP/tmp-$code" && curl -fsSL "$HF/$cfg/test.tsv" -o "$RUNNER_TEMP/fleurs/$code/test.tsv"; then
+              find "$RUNNER_TEMP/tmp-$code" -name '*.wav' | sort | head -n "$N" | xargs -I{} mv {} "$RUNNER_TEMP/fleurs/$code/"
+            else
+              echo "::warning::FLEURS $cfg could not be downloaded"
+            fi
+            rm -rf "$RUNNER_TEMP/tmp-$code"
+          done
+          du -sh "$RUNNER_TEMP/fleurs"
+      - run: node --experimental-strip-types --no-warnings scripts/lab/wer-lab.ts "$RUNNER_TEMP/fleurs" --n '${{ inputs.n || '10' }}'
+      - run: cat "$RUNNER_TEMP/fleurs/wer-report.md" >> "$GITHUB_STEP_SUMMARY"
