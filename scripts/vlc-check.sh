@@ -7,6 +7,7 @@
 set -euo pipefail
 PACK=${1:-docs/vlc-check}
 OUT=${2:-$(mktemp -d)}
+mkdir -p "$OUT"
 cp "$PACK"/vlc-test.* "$OUT"/
 cd "$OUT"
 fail=0
