@@ -8,7 +8,7 @@ import { resumeKey, resumeStore, type ResumeRecord } from './resumeStore'
 import { wrapText, type Cue } from './segments'
 import { AudioDecodeError } from './audio'
 import { TranslatorUnavailableError } from './translatorChain'
-import { openAudioSource, type AudioSource } from './source'
+import type { AudioSource } from './source'
 import { translateCueBatch } from './cueTranslate'
 import type { ContextLine } from './contextPlan'
 import type { NameEntry } from './onDevice'
@@ -75,6 +75,8 @@ export interface JobOptions {
   onEvent: (e: WorkerEvent) => void
   /** a saved run to continue from */
   resume?: ResumeRecord | null
+  /** a fixed save key (an opened subtitle file: its edits are found again whatever the subtitle language) */
+  keyOverride?: string
   /** for tests */
   openSource?: (file: File) => Promise<AudioSource>
 }
@@ -160,6 +162,7 @@ export class SubtitleJob {
   }
 
   get key(): string | null {
+    if (this.o.keyOverride) return this.o.keyOverride
     return this.duration === null
       ? null
       : resumeKey({
@@ -407,6 +410,56 @@ export class SubtitleJob {
     return stopped
   }
 
+  /** The subtitle language changed after the fact (an opened subtitle file): later translations go there. */
+  retarget(target: string) {
+    this.o.target = target
+  }
+
+  /**
+   * Translate the lines that exist with the on-device translator, without Whisper (an opened subtitle file, or a
+   * finished transcript). `onlyMissing` keeps lines that already have a translation; otherwise each line's old
+   * translation stays on screen until its new one arrives. The translator has the memory to itself, so the plan
+   * for that case is used. Lines without text get an empty translation. Cancel keeps what is done.
+   */
+  async translateExisting(onlyMissing: boolean, onProgress?: (done: number, total: number) => void): Promise<JobOutcome> {
+    this.cancelled = false
+    const { engine } = this.o
+    const lines = this.o.tracks.original
+    for (const c of lines) if (!c.text.trim() && c.translation === undefined) c.translation = ''
+    const todo = lines.filter((c) => c.text.trim() && (!onlyMissing || c.translation === undefined))
+    this.history = []
+    engine.startTranslator({ type: 'tstart', plan: this.o.translatorPlanAlone ?? this.o.translatorPlan ?? translatorPlan('standard', { webgpu: false, f16: false }), target: this.o.target }, this.o.onEvent)
+    this.o.onEvent({ type: 'stage', stage: 'translating' })
+    onProgress?.(0, todo.length)
+    try {
+      for (let i = 0; i < todo.length; i += 6) {
+        if (this.cancelled) return this.stop()
+        const batch = todo.slice(i, i + 6)
+        const old = new Map(batch.map((c) => [c.id, c.translation]))
+        if (!onlyMissing) batch.forEach((c) => (c.translation = undefined))
+        try {
+          await this.translateCues(batch)
+        } catch (e) {
+          batch.forEach((c) => { if (c.translation === undefined && old.get(c.id) !== undefined) c.translation = old.get(c.id) })
+          throw e
+        }
+        if (this.cancelled) {
+          batch.forEach((c) => { if (c.translation === undefined && old.get(c.id) !== undefined) c.translation = old.get(c.id) })
+          return this.stop()
+        }
+        onProgress?.(Math.min(todo.length, i + 6), todo.length)
+        await this.persist()
+      }
+      return 'done'
+    } catch (e) {
+      if (this.cancelled || (e instanceof Error && e.message === 'cancelled')) return this.stop()
+      await this.persist()
+      throw e
+    } finally {
+      engine.cancel() // frees the translator's memory; the next run starts it again
+    }
+  }
+
   /**
    * Translate now; if no translator can start next to the speech model (out of memory), remember that and
    * carry on transcribing: the lines are translated after the speech model has been released.
@@ -465,7 +518,9 @@ export class SubtitleJob {
     this.aiError = null
     const { file, engine } = this.o
     const stats = import.meta.env.VITE_MOCK_WORKER ? (window.__nationsubStats = { peakBuffered: 0, windows: 0, maxAhead: 0 }) : null
-    const source = (this.source = await (this.o.openSource ?? openAudioSource)(file)) // throws AudioDecodeError
+    // the file reader (Mediabunny) is loaded only when a film is opened: the first page load stays small
+    const open = this.o.openSource ?? (await import('./source')).openAudioSource
+    const source = (this.source = await open(file)) // throws AudioDecodeError
     if (this.cancelled) return this.stop()
     if (source.duration !== null) this.duration = source.duration
 

@@ -71,3 +71,23 @@ describe('resolveOverlaps', () => {
     expect(out[0]!.end).toBe(3)
   })
 })
+
+describe('Chinese and Japanese (no spaces)', () => {
+  it('wraps by characters at about 16 per line', () => {
+    const zh = '我们明天早上八点在火车站见面然后一起去北京看长城'
+    const w = wrapText(zh)
+    const lines = w.split('\n')
+    expect(lines).toHaveLength(2)
+    expect(lines.join('')).toBe(zh)
+    for (const l of lines) expect(l.length).toBeLessThanOrEqual(16)
+  })
+  it('splits a long CJK chunk into several cues without spaces', () => {
+    const text = '我们明天早上八点在火车站见面然后一起去北京看长城晚上再回来吃饭好不好'
+    const cues = buildCues([{ text, timestamp: [0, 6] }])
+    expect(cues.length).toBeGreaterThan(1)
+    expect(cues.map((c) => c.text.replace(/\n/g, '')).join('')).toBe(text)
+  })
+  it('spaced scripts are unchanged', () => {
+    expect(wrapText('one two three')).toBe('one two three')
+  })
+})

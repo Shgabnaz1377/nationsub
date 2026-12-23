@@ -1,10 +1,10 @@
 # NationSub
 
-Subtitles for any video, in the language you want. **English, Italian and Persian (Farsi)** first, both as the spoken language and as the subtitle language.
+Subtitles for any video, in the language you want. Made first for **English, Italian and Persian (Farsi)** (also the interface languages); since v1.9 also Arabic, Armenian, Azerbaijani, Bengali, Chinese, Dutch, French, German, Greek, Hebrew, Hindi, Indonesian, Japanese, Korean, Pashto, Polish, Portuguese, Romanian, Russian, Spanish, Swedish, Tajik, Turkish, Ukrainian, Urdu and Vietnamese, both as the spoken language and as the subtitle language.
 
 Live: https://shgabnaz1377.github.io/nationsub/
 
-Version **1.8.0**. Everything below is also in `docs/CHANGELOG.md`.
+Version **1.9.0**. Everything below is also in `docs/CHANGELOG.md`.
 
 ## How to use
 
@@ -18,6 +18,38 @@ Version **1.8.0**. Everything below is also in `docs/CHANGELOG.md`.
 7. **Download** `.srt` or `.vtt` (named `<film name>.<language>.srt`). You can download what is done so far at any time.
 8. **Keep the tab in front** while it runs: Chrome slows background tabs to about a tenth of the speed (the page warns you if that happened).
 9. You can stop with **Cancel** or close the tab. Open the same film again and the page offers *Continue from 1:12:30*; nothing is lost.
+
+## Fixing subtitles by hand
+
+When a run is finished (or stopped), the list has editing tools. Select a cue by clicking it, then:
+
+* **Split** cuts it in two where the video is (or in the middle when the video is elsewhere); its text and its translation are cut at the word nearest the same point.
+* **Merge with next** joins it with the cue after it (times, text and translation).
+* **Add after** puts an empty cue in the gap after it (up to 2 s) and puts the cursor in it; **Delete** removes it.
+* **Undo / Redo** (also Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y when the cursor is not in a text box) step back through every change of the list: text typing (one step per text box), times, timing tools, split, merge, add, delete and replace. Inside a text box the browser's own undo works on that text.
+* **Find and replace** works on the language shown, with *Match case* and *Whole words* (also right for Persian: «علی» does not match inside «علیرضا»). *Find next* jumps to the next cue that has it.
+
+**More downloads:** *Both languages* (`.srt`/`.vtt` named `<film>.<spoken>-<subtitle>.srt`): each subtitle shows the original line with its translation under it, each line with its own direction marks, for learning a language or checking a translation. *Text only* (`.txt`): one line per subtitle, no times.
+
+## Video with the subtitles in the picture
+
+**Video with the subtitles in the picture** (under *More downloads*) makes a copy of the film with the subtitles drawn into every frame, in the language shown (switch *Translated / Original* first), for phones, social media and players that cannot load subtitle files. Text size (small, medium, large), an optional dark box behind the text, and *At the top* for films that already have text at the bottom; Persian lines are drawn right to left in Vazirmatn. It runs on this computer with WebCodecs ([Mediabunny](https://mediabunny.dev)): each frame is decoded, the cue on screen at that moment is drawn on it, and the frame is encoded again (H.264 in mp4 when the browser can encode it, otherwise VP9/VP8 in WebM); the sound is copied as it is when the new file can hold it, otherwise re-encoded, and the page says if it could not be kept. Chrome and Edge ask where to save it and write it straight to disk, so a film of several GB does not need to fit in memory; other browsers build it in memory and download it (the page warns above 1.5 GB). It takes about as long as the film, often longer, because every frame is encoded again. Checked in the browser tests on a real H.264/AAC mp4: text is in the frames where a cue is on screen and not in the gaps, and the copy has picture and sound.
+
+## Languages
+
+29 languages can be spoken in the film and chosen for the subtitles: English, Italiano, فارسی first, then Arabic, Armenian, Azerbaijani, Bengali, Chinese (Simplified), Dutch, French, German, Greek, Hebrew, Hindi, Indonesian, Japanese, Korean, Pashto, Polish, Portuguese, Romanian, Russian, Spanish, Swedish, Tajik, Turkish, Ukrainian, Urdu, Vietnamese. All of them are languages that Whisper, NLLB-200 and TranslateGemma know (checked against TranslateGemma's own chat template). Auto-detect chooses among all of them. Measured on 15 real clips per language ([docs/eval/language-detection.md](docs/eval/language-detection.md)): Arabic, Chinese, English, Hindi, Italian, Japanese, Korean, Persian, Russian, Spanish and Turkish are found right on almost every clip, but **Urdu is heard as Hindi** (the app then offers Urdu in one tap), **Tajik is heard as Persian** and **Pashto is often unsure**, so set those three by hand. *Fast* is the default only for English, Italian, Spanish, French, German, Portuguese and Dutch, where Whisper base is good; every other language starts on *Better*. The Persian-specific help (glossary, idioms, colloquial rewriting, the AI's Persian notes) is used only for Persian; right-to-left marks go on Persian, Arabic, Urdu, Pashto and Hebrew lines. "Not translated" in *Cues to check* now means the line is mostly not in the subtitle language's writing system (any script, not only Persian). Chinese and Japanese are written without spaces, so lines are wrapped, cues split and translations cut between characters (`src/lib/units.ts`), at about 16 characters a line instead of 42, with the reading speeds of the Netflix style guides (9 characters/s for Chinese, 4 for Japanese). The interface itself stays in English, Italian and Persian.
+
+## Works offline after the first visit
+
+After the page has been opened once, it opens again without internet (a service worker keeps the page's own files; the speech and translation models were already kept on the computer). Useful when the internet is cut or slow: open the page and make subtitles as usual. The file reader and the video maker are loaded only when first used (the first page load went from 911 kB to 271 kB of script), so open one film once while online to have everything.
+
+## Keyboard
+
+In the editor, also while typing: **Alt+↑ / Alt+↓** previous/next cue (the video jumps there and the cursor goes into its text), **Alt+P** play/pause, **Alt+R** play the selected cue again. Outside text boxes: **Ctrl+Z / Ctrl+Shift+Z** undo/redo, **[ / ]** set the selected cue's start/end to the video's time. An automatic accessibility check (axe-core, WCAG 2.1 A/AA) runs in the browser tests on the start screen and the editor, in English and Persian, light and dark; it found and fixed low colour contrast of the blue accent (now 5.3:1 on white) and of white text on the blue buttons in dark mode.
+
+## Subtitles you already have (.srt, .vtt, .ass)
+
+Under the drop box, **Or open a subtitle file** opens an `.srt`, `.vtt`, `.ass` or `.ssa` (also when it is dropped on the video box). Files that are not UTF-8 are read in the encoding they were saved in (old Persian and Arabic Windows-1256, Russian Windows-1251, Greek, Hebrew, Chinese GBK, Japanese Shift_JIS, Korean EUC-KR, Western Windows-1252; `src/lib/decode.ts`), and the page says which one it used. In Persian files, Arabic ي and ك become Persian ی and ک. From `.ass` only the Dialogue lines are kept, without styles, positions or drawings. Nothing is transcribed: the file is read into the same editor, so it can be fixed, re-timed (timing tools, two-point sync) and downloaded again. Markup (`<i>`, `{\an8}`), cue numbers, NOTE and STYLE blocks and direction marks are dropped; broken blocks are skipped and counted. The language is guessed from the text (Persian from its script, English and Italian from common words) and can be changed. **Translate into … on this computer** translates it with the same on-device translator (downloaded once, the page shows its size first; nothing leaves the computer), or with **Translate again with AI** using your own key. Open the video too to watch them on it. Edits are saved in the browser: opening the same file again brings them back (with a button to open the file as it is instead). Downloads are named after the film (`Film.fa.srt` translated into English downloads as `Film.en.srt`), and the `.vtt` note says *machine-translated*, never *speech recognition*, because NationSub did not make the original.
 
 ## Long films
 
@@ -49,7 +81,7 @@ With **AI translation** on, the app works like a human subtitler with an assista
 * **Translate again with AI** (on finished or stopped results): translate the transcript you already have, with another model, provider or key, **without running Whisper again**. By default only the lines without a translation are sent; "All lines" replaces the translation.
 * A batch goes out while Whisper keeps listening only once it is full; what is left is sent at the end, packed into as few requests as possible. Cancel stops it at once.
 
-Providers: **Google Gemini** (AI Studio key; models `gemini-flash-latest` (default), `gemini-flash-lite-latest`, `gemini-pro-latest`, or any id; free tier with daily limits; on the free tier Google may use what you send to improve its products) and **Anthropic Claude** (`claude-opus-5-5` default, `claude-sonnet-5-5`, `claude-haiku-5-5`; paid; called from the browser with the official SDK). The key is stored only in this browser (localStorage), never logged, never put in a URL, and **Forget key** removes it. Only the text of the lines, the story summary, the names and your note are sent.
+Providers: **Google Gemini** (AI Studio key; models `gemini-flash-latest` (default), `gemini-flash-lite-latest`, `gemini-pro-latest`, or any id; free tier with daily limits; on the free tier Google may use what you send to improve its products) and **Anthropic Claude** (`claude-opus-5-6` default, `claude-sonnet-5-6`, `claude-haiku-5-5`, and `claude-opus-5-5` for organizations with zero data retention; paid; called from the browser with the official SDK). The key is stored only in this browser (localStorage), never logged, never put in a URL, and **Forget key** removes it. Only the text of the lines, the story summary, the names and your note are sent.
 
 ## How it works
 
@@ -178,6 +210,6 @@ CI runs lint, typecheck, Vitest, build and the Playwright tests (worker mocked, 
 
 ## Next
 
-Not yet: burning subtitles into the video file (ffmpeg.wasm), YouTube links, accounts, any server. More languages are planned; the language list lives in `src/lib/languages.ts` and nothing else assumes three.
+Not yet: YouTube links, accounts, any server. Languages live in `src/lib/languages.ts`.
 
 Made by [Shabnaz Ghaffari](https://www.shabnazghaffari.com/projects).

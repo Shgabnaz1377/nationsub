@@ -25,6 +25,8 @@ declare global {
     __mockTranslatorDead?: boolean
     /** mock-only: the 4th line of every window has no speech under it (the speech detector heard nothing there) */
     __mockNoSpeechLine?: boolean
+    /** mock-only: auto-detection hears this language (sure) */
+    __mockDetect?: string
     /** mock-only: log of what the engine was asked, in order */
     __mockEvents?: string[]
   }
@@ -51,7 +53,7 @@ export function createMockEngine(): Engine {
       speechLoaded = true
       window.__mockTranslateCalls = 0
       const unsure = req.spoken === 'auto' && !!window.__mockUnsure
-      cfg = { spoken: req.spoken === 'auto' ? (unsure ? (req.fallbackSpoken ?? 'en') : 'en') : req.spoken }
+      cfg = { spoken: req.spoken === 'auto' ? (unsure ? (req.fallbackSpoken ?? 'en') : (window.__mockDetect ?? 'en')) : req.spoken }
       const emit = (emitEvent = (e: WorkerEvent) => onEvent(e))
       emit({ type: 'device', device: 'wasm' })
       emit({ type: 'host', host: 'https://huggingface.co/', failed: [] })

@@ -3,6 +3,7 @@ import { matchBrowserLanguage } from './lib/languages'
 import { longStrings } from './i18n.long'
 import { aiStrings } from './i18n.ai'
 import { timingStrings } from './i18n.timing'
+import { editStrings } from './i18n.edit'
 
 type Dict = Record<string, string>
 
@@ -163,9 +164,9 @@ const fa: Dict = {
 }
 
 export const UI_STRINGS: Record<string, Dict> = {
-  en: { ...en, ...longStrings.en, ...aiStrings.en, ...timingStrings.en },
-  it: { ...it, ...longStrings.it, ...aiStrings.it, ...timingStrings.it },
-  fa: { ...fa, ...longStrings.fa, ...aiStrings.fa, ...timingStrings.fa },
+  en: { ...en, ...longStrings.en, ...aiStrings.en, ...timingStrings.en, ...editStrings.en },
+  it: { ...it, ...longStrings.it, ...aiStrings.it, ...timingStrings.it, ...editStrings.it },
+  fa: { ...fa, ...longStrings.fa, ...aiStrings.fa, ...timingStrings.fa, ...editStrings.fa },
 }
 
 const STORAGE_KEY = 'nationsub:ui'

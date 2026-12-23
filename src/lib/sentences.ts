@@ -23,7 +23,8 @@ function splitAfter(text: string, re: RegExp): string[] {
 }
 
 // punctuation run + optional closing quote/bracket, only when followed by whitespace or the end
-const SENTENCE_END = /[.!?؟…۔]+["'»”)\]]*(?=\s|$)/g
+// Chinese/Japanese full stops end a sentence with no space after them
+const SENTENCE_END = /[.!?؟…۔]+["'»”)\]]*(?=\s|$)|[。！？]+[」』”）]*/g
 const COMMA = /[,،؛;]+["'»”)\]]*(?=\s|$)/g
 
 export function splitSentences(text: string): string[] {

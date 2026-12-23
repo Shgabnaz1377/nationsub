@@ -1,3 +1,4 @@
+import { joinUnits, units } from './units'
 /**
  * Context-aware planning for the on-device translators.
  *
@@ -91,7 +92,7 @@ export function splitTranslation(text: string, weights: number[]): string[] {
   const n = weights.length
   const clean = text.replace(/\s+/g, ' ').trim()
   if (n <= 1) return [clean]
-  const toks = clean ? clean.split(' ') : []
+  const toks = clean ? units(clean) : [] // words, or characters for Chinese/Japanese
   if (toks.length < n) {
     // too few words to give every cue one: first cues get a word each, the rest stay empty
     return weights.map((_, i) => toks[i] ?? '')
@@ -101,13 +102,7 @@ export function splitTranslation(text: string, weights: number[]): string[] {
   let acc = 0
   const len = clean.length
   // character offset of the end of each token
-  const ends: number[] = []
-  let pos = 0
-  for (const t of toks) {
-    pos += t.length
-    ends.push(pos)
-    pos += 1
-  }
+  const ends = toks.map((_, i) => joinUnits(toks.slice(0, i + 1)).length)
   for (let k = 0; k < n - 1; k++) {
     acc += weights[k]!
     const target = (acc / total) * len
@@ -130,7 +125,7 @@ export function splitTranslation(text: string, weights: number[]): string[] {
   const out: string[] = []
   let from = 0
   for (const c of [...cuts, toks.length]) {
-    out.push(toks.slice(from, c).join(' '))
+    out.push(joinUnits(toks.slice(from, c)))
     from = c
   }
   return out

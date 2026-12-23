@@ -7,14 +7,15 @@ import { RESPONSE_JSON_SCHEMA } from './prompt'
 import { AiBadAnswer, AiBusy, AiFatal, AiRateLimited, type LlmClient } from './subtitler'
 
 export const CLAUDE_MODELS = [
-  { id: 'claude-opus-5-5', note: 'best quality (about $4 / $20 per million tokens in / out)' },
-  { id: 'claude-sonnet-5-5', note: 'very good, cheaper ($2 / $10)' },
+  { id: 'claude-opus-5-6', note: 'best quality (about $4 / $20 per million tokens in / out)' },
+  { id: 'claude-sonnet-5-6', note: 'very good, cheaper ($2 / $10)' },
   { id: 'claude-haiku-5-5', note: 'fast and cheapest ($0.10 / $0.50)' },
+  { id: 'claude-opus-5-5', note: 'previous Opus; use it if your organization has zero data retention' },
 ]
-export const DEFAULT_CLAUDE_MODEL = 'claude-opus-5-5'
+export const DEFAULT_CLAUDE_MODEL = 'claude-opus-5-6'
 
 /** Models that take the server-side refusal fallback (a declined batch is re-run on a fallback model in the same call). */
-const FALLBACK_MODELS = new Set(['claude-opus-5-5', 'claude-sonnet-5-5'])
+const FALLBACK_MODELS = new Set(['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-opus-5-5', 'claude-sonnet-5-5'])
 
 /** Smaller batches than Gemini: the answer must fit in max_tokens (16000) without streaming. */
 export const CLAUDE_LIMITS = { maxLines: 150, maxTokens: 10_000 }
@@ -70,6 +71,8 @@ export class ClaudeClient implements LlmClient {
       throw e
     }
     if (msg.stop_reason === 'refusal') throw new AiBadAnswer('the model declined this batch.')
+    // Opus/Sonnet 5.6: the answer never matched the JSON schema (newer than this SDK's types); discard it, the batch is tried again
+    if ((msg.stop_reason as string | null) === 'schema_enforcement_failed') throw new AiBadAnswer('the answer did not match the expected format.')
     if (msg.stop_reason === 'max_tokens') throw new AiBadAnswer('the answer was cut off (too long).')
     const text = msg.content.map((b) => (b.type === 'text' ? b.text : '')).join('')
     if (!text.trim()) throw new AiBadAnswer('the answer had no text.')

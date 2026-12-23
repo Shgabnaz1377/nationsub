@@ -82,7 +82,7 @@ Papers, abstracts only:
   - **On the free tier Google may use what is sent to improve its products, and people may read it.** The consent box says so.
 - **Claude:**
   - The official SDK in the browser (`dangerouslyAllowBrowser`, the user's own key), loaded only when used.
-  - Default `claude-opus-5-5`; `claude-sonnet-5-5` and `claude-haiku-5-5` (cheapest) are offered.
+  - Default `claude-opus-5-6`; `claude-sonnet-5-6`, `claude-haiku-5-5` (cheapest) and `claude-opus-5-5` (for organizations with zero data retention, which Opus 5.6 does not serve) are offered.
   - Structured JSON output, effort `medium`, and the server-side refusal fallback on Opus/Sonnet. No free tier.
 
 ## 5. Measurements

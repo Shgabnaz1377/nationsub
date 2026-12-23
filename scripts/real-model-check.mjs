@@ -96,7 +96,11 @@ for (const c of CASES) {
     await T('target').selectOption(c.target)
     await T('quality').selectOption(c.quality)
     await T('make').click()
-    if (await T('confirm-go').isVisible({ timeout: 4000 }).catch(() => false)) await T('confirm-go').click()
+    // isVisible() does not wait, so a download dialog that opens a moment after the click was missed and the run never started
+    if ((await Promise.race([
+      T('confirm-go').waitFor({ timeout: 15_000 }).then(() => 'confirm'),
+      T('progress').waitFor({ timeout: 15_000 }).then(() => 'running'),
+    ]).catch(() => '')) === 'confirm') await T('confirm-go').click()
     let detected = ''
     let flagged = false
     if (c.spoken === 'auto') {
@@ -127,7 +131,9 @@ for (const c of CASES) {
     let pass = true
     let knownLimit = false
     if (c.detected) {
-      const good = detected.includes(c.detected) || (flagged && /Using/.test(detected) && detected.includes(c.detected))
+      // the "not sure" box lists every language as a button, so only the guess itself counts (not the buttons)
+      const said = flagged ? (/best guess: ([^)]+)\)/.exec(detected)?.[1] ?? '') + ' ' + (/Using ([^,]+),/.exec(detected)?.[1] ?? '') : detected
+      const good = said.includes(c.detected)
       const wrongButFlagged = !good && flagged && c.mustFlagIfWrong
       r.notes.push(`detection: "${detected}" ${good ? 'OK' : wrongButFlagged ? 'WRONG but the app said it is not sure (alert + buttons shown)' : 'WRONG'}`)
       if (wrongButFlagged) knownLimit = true
@@ -156,6 +162,8 @@ for (const c of CASES) {
     r.status = !r.ok ? 'FAIL' : knownLimit ? 'KNOWN LIMIT' : 'PASS'
   } catch (e) {
     r.notes.push('FAILED: ' + e.message.split('\n')[0])
+    const seen = await page.locator('main').innerText().catch(() => '')
+    r.notes.push('page showed: ' + seen.replace(/\s+/g, ' ').slice(0, 400))
   }
   r.seconds = Math.round((Date.now() - t0) / 1000)
   results.push(r)
@@ -182,7 +190,11 @@ for (const c of FILM_CASES) {
       await T('range-to').fill(c.range[1])
     }
     await T('make').click()
-    if (await T('confirm-go').isVisible({ timeout: 4000 }).catch(() => false)) await T('confirm-go').click()
+    // isVisible() does not wait, so a download dialog that opens a moment after the click was missed and the run never started
+    if ((await Promise.race([
+      T('confirm-go').waitFor({ timeout: 15_000 }).then(() => 'confirm'),
+      T('progress').waitFor({ timeout: 15_000 }).then(() => 'running'),
+    ]).catch(() => '')) === 'confirm') await T('confirm-go').click()
     const outcome = await Promise.race([
       T('new-file').waitFor({ timeout: 25 * 60_000 }).then(() => 'done'),
       T('error').waitFor({ timeout: 25 * 60_000 }).then(() => 'error'),
@@ -206,6 +218,8 @@ for (const c of FILM_CASES) {
     r.status = r.ok ? 'PASS' : 'FAIL'
   } catch (e) {
     r.notes.push('FAILED: ' + e.message.split('\n')[0])
+    const seen = await page.locator('main').innerText().catch(() => '')
+    r.notes.push('page showed: ' + seen.replace(/\s+/g, ' ').slice(0, 400))
   }
   r.seconds = Math.round((Date.now() - t0) / 1000)
   results.push(r)

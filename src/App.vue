@@ -4,19 +4,21 @@ import '@fontsource/vazirmatn/400.css'
 import '@fontsource/vazirmatn/700.css'
 import Logo from './components/Logo.vue'
 import { t, uiLang, setUiLang, uiDir, UI_STRINGS } from './i18n'
-import { LANGUAGES, getLanguage, isRtl } from './lib/languages'
+import { CORE_LANGUAGES, LANGUAGES, getLanguage, guessTextLanguage, isRtl } from './lib/languages'
 import { AudioDecodeError } from './lib/audio'
 import { bestTranslatorAvailable, defaultQuality, needsNllb, translatorChoice, translatorPlan, whisperChoice, type AvoidList, type DeviceCaps, type Quality, type Translator } from './lib/config'
 import { detectCaps } from './lib/device'
 import { resolveOverlaps, type Cue } from './lib/segments'
-import { downloadName, toSrt, toVtt } from './lib/subtitles'
+import { downloadName, parseSubtitles, toSrt, toVtt } from './lib/subtitles'
+import type { BurnJob, BurnSize } from './lib/burn'
+import { addCueAfter, bilingualCues, countMatches, deleteCue, EditHistory, mergeWithNext, replaceAll, splitCue, toPlainText, type FindOptions } from './lib/editOps'
 import { createEngine } from './lib/engine'
 import { formatClock, formatDuration, guessSeconds } from './lib/estimate'
 import { SubtitleJob, type Progress, type Tracks } from './lib/job'
-import { openAudioSource } from './lib/source'
 import { resumeKey, resumeStore, type ResumeRecord } from './lib/resumeStore'
-import { HOP_S } from './lib/windows'
+import { HOP_S, windowCount } from './lib/windows'
 import { applyMap, scaleOf, shiftCues, syncLine, type SyncPoint } from './lib/sync'
+import { decodeText } from './lib/decode'
 import { cueChecks } from './lib/checks'
 import { VAD_MODEL } from './lib/vad'
 import { MIRROR_MODELS } from './lib/mirror'
@@ -307,9 +309,11 @@ async function setFile(f: File | undefined | null) {
   videoUrl.value = URL.createObjectURL(f)
   error.value = ''; notice.value = ''
   resetResult()
+  imported.value = false; subsFile.value = null
   phase.value = 'idle'
   probe.value = null
   try {
+    const { openAudioSource } = await import('./lib/source') // Mediabunny: loaded when a file is opened, not with the page
     const src = await openAudioSource(f) // reads only the file's header
     probe.value = { duration: src.duration }
     src.dispose()
@@ -320,8 +324,204 @@ function resetResult() {
   tracks.original = []; tracks.tailOriginal = []
   progress.value = { done: 0, total: null, eta: null, speed: null }
 }
-function onPick(e: Event) { void setFile((e.target as HTMLInputElement).files?.[0]) }
-function onDrop(e: DragEvent) { e.preventDefault(); void setFile(e.dataTransfer?.files?.[0]) }
+const SUBS_RE = /\.(srt|vtt|ass|ssa)$/i
+function onPick(e: Event) { void openAny((e.target as HTMLInputElement).files?.[0]) }
+function onDrop(e: DragEvent) { e.preventDefault(); void openAny(e.dataTransfer?.files?.[0]) }
+/** a subtitle file dropped on the video box is opened as subtitles */
+function openAny(f: File | undefined | null) { return f && SUBS_RE.test(f.name) ? importSubs(f) : setFile(f) }
+
+// ---- an existing subtitle file (.srt / .vtt): fix it, re-time it or translate it, without running Whisper ----
+const subsFile = ref<File | null>(null)
+const imported = ref(false)
+/** earlier edits of this file were found and opened: offer the file as it is instead */
+const importRestored = ref(false)
+let importParsed: { cues: Cue[]; lang: string } | null = null
+/** the save key of an opened file: its name and its exact content (FNV-1a), so a changed file starts afresh */
+let importKeyNow = ''
+function importKeyOf(name: string, text: string) {
+  let h = 0x811c9dc5
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193) >>> 0
+  return `import:${name}:${text.length}:${h.toString(16)}`
+}
+async function importSubs(f: File | undefined | null) {
+  if (!f) return
+  error.value = ''; notice.value = ''
+  let text: string
+  let encoding: string
+  // old Persian, Arabic, Russian or Chinese files are often not UTF-8 (src/lib/decode.ts)
+  try { ({ text, encoding } = decodeText(new Uint8Array(await f.arrayBuffer()))) } catch (e) { fail(e); return }
+  const { cues: parsed, skipped } = parseSubtitles(text)
+  if (!parsed.length) { error.value = t('importNone', { f: f.name }); return }
+  const guess = spoken.value !== 'auto' ? spoken.value : (guessTextLanguage(parsed.map((c) => c.text)) ?? lastSpoken() ?? 'en')
+  // Persian typed on an Arabic keyboard, or saved as Windows-1256, has Arabic ي and ك: use the Persian letters
+  if (guess === 'fa') for (const c of parsed) c.text = c.text.replace(/ي/g, 'ی').replace(/ك/g, 'ک')
+  subsFile.value = f
+  importParsed = { cues: parsed, lang: guess }
+  importKeyNow = importKeyOf(f.name, text)
+  const rec = await resumeStore.get(importKeyNow).catch(() => null)
+  const restored = !!rec?.original.length
+  openImported(restored ? rec!.original : parsed, restored ? rec!.spoken : guess)
+  importRestored.value = restored
+  notice.value = restored
+    ? t('importRestored', { f: f.name })
+    : t('importDone', { n: parsed.length, l: getLanguage(guess).native }) +
+      (skipped ? ' ' + t('importSkipped', { n: skipped }) : '') +
+      (encoding !== 'utf-8' && !encoding.startsWith('utf-16') ? ' ' + t('importEncoding', { e: encoding }) : '')
+}
+function openImported(list: Cue[], lang: string, keepHistory = false) {
+  const f = subsFile.value
+  if (!f) return
+  resetResult()
+  if (!keepHistory) { history.clear(); historyTick.value++ }
+  selectedId.value = null
+  imported.value = true
+  spokenResult.value = lang
+  if (target.value === lang) target.value = lang === 'en' ? (LANGUAGES.find((l) => l.code !== 'en' && l.code === uiLang.value)?.code ?? LANGUAGES.find((l) => l.code !== 'en')!.code) : 'en'
+  const duration = Math.max(1, ...list.map((c) => c.end))
+  const key = importKeyNow
+  const rec: ResumeRecord = {
+    key, savedAt: Date.now(), nextWindow: windowCount(duration), windowCount: windowCount(duration), duration, spoken: lang,
+    original: list, translated: null, asmOriginal: { pending: [], nextId: Math.max(0, ...list.map((c) => c.id)) + 1 }, asmTranslated: null, complete: true, range: null,
+  }
+  job = new SubtitleJob({
+    file: f, target: target.value, spoken: lang, quality: 'fast', translator: 'standard', translatorPlan: transPlanAlone.value, translatorPlanAlone: transPlanAlone.value,
+    engine, tracks, resume: rec, keyOverride: key, names: names.value, onProgress: () => undefined, onEvent,
+  })
+  view.value = list.some((c) => c.translation !== undefined) ? 'translated' : 'original'
+  phase.value = 'done'
+  void job.persist()
+}
+/** the file as it is, without the earlier edits (Undo brings the edits back) */
+function importFresh() {
+  if (!importParsed) return
+  remember()
+  openImported(importParsed.cues.map((c) => ({ ...c })), importParsed.lang, true)
+  importRestored.value = false
+  notice.value = t('importFreshDone')
+}
+function setImportLang(code: string) {
+  spokenResult.value = code
+  if (job) job.spoken = code
+  void job?.persist()
+}
+/** the subtitle language changed: translations into the old one would be mislabeled, so they are removed (Undo brings them back) */
+watch(target, (to, from) => {
+  if (!imported.value || phase.value !== 'done' || !hasTranslation.value || to === from) return
+  remember()
+  for (const c of tracks.original) delete c.translation
+  view.value = 'original'
+  notice.value = t('importTargetChanged', { l: getLanguage(from).native })
+})
+/** a video for opened subtitles, to watch them on it (the subtitles stay as they are) */
+const attachedVideo = ref<File | null>(null)
+function attachVideo(e: Event) {
+  const f = (e.target as HTMLInputElement).files?.[0]
+  if (!f) return
+  if (videoUrl.value) URL.revokeObjectURL(videoUrl.value)
+  videoUrl.value = URL.createObjectURL(f)
+  attachedVideo.value = f
+}
+
+// ---- burn the subtitles into a copy of the video (src/lib/burn.ts), on this computer ----
+const burnSource = computed(() => file.value ?? attachedVideo.value)
+const burnSize = ref<BurnSize>('medium')
+const burnBox = ref(false)
+const burnTop = ref(false)
+const burnRunning = ref(false)
+const burnFraction = ref(0)
+const burnNote = ref('')
+let burnJob: BurnJob | null = null
+const canBurn = computed(() => !!burnSource.value && (phase.value === 'done' || phase.value === 'paused') && !localRunning.value && !againRunning.value && shownCues.value.some((c) => !c.pending && c.text.trim()))
+const burnBig = computed(() => (burnSource.value?.size ?? 0) > 1.5e9 && !('showSaveFilePicker' in window))
+type SavePicker = (o: { suggestedName: string; types?: Array<{ description: string; accept: Record<string, string[]> }> }) => Promise<{ createWritable(): Promise<FileSystemWritableFileStream> }>
+let burnMod: typeof import('./lib/burn') | null = null
+async function burn() {
+  const src = burnSource.value
+  if (!src || burnRunning.value) return
+  error.value = ''; burnNote.value = ''
+  burnRunning.value = true
+  burnFraction.value = 0
+  let writable: FileSystemWritableFileStream | null = null
+  let audio = 'none' as 'kept' | 'dropped' | 'none'
+  void acquireWakeLock()
+  acquireWebLock()
+  try {
+    burnMod = await import('./lib/burn') // Mediabunny's encoder side: loaded only when it is used
+    const { burnedName, planBurn, prepareBurn } = burnMod
+    await document.fonts?.load('700 40px Vazirmatn').catch(() => undefined)
+    const cuesNow = shownCues.value.filter((c) => !c.pending).map((c) => ({ ...c }))
+    const lang = viewLang.value
+    // look at the file first (container and codec decide the name), then ask where to save it
+    const plan = await planBurn(src)
+    const name = burnedName(src.name, lang, plan.ext)
+    const picker = (window as unknown as { showSaveFilePicker?: SavePicker }).showSaveFilePicker
+    if (picker) {
+      try {
+        const handle = await picker({ suggestedName: name, types: [{ description: plan.ext.toUpperCase(), accept: { [plan.mime]: ['.' + plan.ext] } }] })
+        writable = await handle.createWritable()
+      } catch (e) {
+        if (e instanceof DOMException && e.name === 'AbortError') return // the user closed the dialog
+        writable = null // no permission (e.g. the click is too long ago): build it in memory instead
+      }
+    }
+    burnJob = await prepareBurn({
+      file: src, cues: cuesNow, style: { size: burnSize.value, box: burnBox.value, top: burnTop.value }, writable: writable ?? undefined,
+      onProgress: (p) => { burnFraction.value = p },
+      onAudio: (a) => { audio = a },
+    }, plan)
+    const blob = await burnJob.run()
+    if (writable) await writable.close().catch(() => undefined)
+    writable = null
+    if (blob) download(name, blob)
+    burnNote.value = t(blob ? 'burnDone' : 'burnSaved', { f: name }) + (audio === 'dropped' ? ' ' + t('burnNoSound') : '')
+  } catch (e) {
+    if (writable) await writable.abort().catch(() => undefined)
+    if (burnMod && e instanceof burnMod.BurnError) {
+      if (e.code === 'cancelled') burnNote.value = t('burnCancelled')
+      else error.value = t(({ noVideo: 'burnNoVideo', noEncoder: 'burnNoEncoder', cannotRead: 'burnCannotRead' } as const)[e.code], { m: e.message })
+    } else error.value = t('burnFailed', { m: e instanceof Error ? e.message : String(e) })
+  } finally {
+    burnJob = null
+    burnRunning.value = false
+    releaseWakeLock()
+  }
+}
+function cancelBurn() { void burnJob?.cancel() }
+// on-device translation of the lines that exist
+const localRunning = ref(false)
+const localStatus = ref('')
+const localOnlyMissing = ref(true)
+const canTranslateHere = computed(() => imported.value && phase.value === 'done' && !!tracks.original.length && spokenResult.value !== target.value)
+const localMissing = computed(() => tracks.original.filter((c) => c.text.trim() && c.translation === undefined).length)
+const localTranslator = computed(() => transPlanAlone.value[0]!)
+const localDownloaded = computed(() => { try { return localStorage.getItem(confirmedKey(localTranslator.value.id)) === '1' } catch { return false } })
+async function translateHere() {
+  if (!job || localRunning.value) return
+  error.value = ''; notice.value = ''
+  localRunning.value = true
+  localStatus.value = ''
+  job.retarget(target.value)
+  job.spoken = spokenResult.value
+  Object.keys(files).forEach((k) => delete files[k])
+  void acquireWakeLock()
+  acquireWebLock()
+  try {
+    const only = localOnlyMissing.value && localMissing.value > 0
+    const out = await job.translateExisting(only, (a, b) => { localStatus.value = t('translatingLines', { a, b }) })
+    if (out === 'done') {
+      try { localStorage.setItem(confirmedKey(localTranslator.value.id), '1') } catch { /* ignore */ }
+      notice.value = t('importTranslated', { n: tracks.original.filter((c) => c.translation).length, l: getLanguage(target.value).native })
+    } else notice.value = t('cancelled')
+    if (hasTranslation.value) view.value = 'translated'
+  } catch (e) {
+    fail(e)
+  } finally {
+    localRunning.value = false
+    localStatus.value = ''
+    releaseWakeLock()
+  }
+}
+function stopHere() { job?.cancel() }
 
 function fail(e: unknown) {
   if (e instanceof AudioDecodeError) {
@@ -390,7 +590,7 @@ function onVisible() {
   if (!wakeLock) void acquireWakeLock()
 }
 function beforeUnload(e: BeforeUnloadEvent) {
-  if (phase.value !== 'running' && !againRunning.value) return
+  if (phase.value !== 'running' && !againRunning.value && !localRunning.value && !burnRunning.value) return
   e.preventDefault()
   e.returnValue = ''
 }
@@ -503,7 +703,7 @@ const againOpen = ref(false)
 const againRunning = ref(false)
 const againOnlyMissing = ref(true)
 const againStatus = ref('')
-const canAiAgain = computed(() => (phase.value === 'done' || phase.value === 'paused') && !!tracks.original.length && spokenResult.value !== target.value)
+const canAiAgain = computed(() => (phase.value === 'done' || phase.value === 'paused') && !!tracks.original.length && spokenResult.value !== target.value && !localRunning.value)
 const againMissing = computed(() => tracks.original.filter((c) => c.text.trim() && !c.translation).length)
 const againLines = computed(() => tracks.original.filter((c) => c.text.trim() && (!againOnlyMissing.value || !c.translation)))
 const againEstimate = computed(() => {
@@ -570,6 +770,7 @@ function isActive(c: Cue) { return currentTime.value >= c.start && currentTime.v
 function editTime(c: Cue, field: 'start' | 'end', ev: Event) {
   const v = parseFloat((ev.target as HTMLInputElement).value)
   if (!Number.isFinite(v) || v < 0) return
+  remember()
   c[field] = Math.round(v * 1000) / 1000
   fixOverlaps()
 }
@@ -594,6 +795,7 @@ function pick(c: Cue) {
 function shift(fromSelected: boolean) {
   if (!Number.isFinite(shiftMs.value) || !shiftMs.value) return
   if (fromSelected && !selected.value) return
+  remember()
   shiftCues(committed.value, shiftMs.value, fromSelected ? selected.value!.id : undefined)
   fixOverlaps()
 }
@@ -607,24 +809,67 @@ function applySync() {
   const [a, b] = syncPoints.value
   const f = a && b ? syncLine(a, b) : null
   if (!f) { syncNote.value = t('syncBadPoints'); return }
+  remember()
   applyMap(committed.value, f)
   fixOverlaps()
   syncNote.value = t('syncDone', { s: (scaleOf(a!, b!) ?? 1).toFixed(5) })
   syncPoints.value = []
 }
 /** [ = start of the selected cue at the video's time, ] = its end (not while typing in a field) */
+/** Alt+↑/↓: previous/next cue (selects it, jumps the video there, puts the cursor in its text); Alt+P: play/pause;
+ * Alt+R: play the selected cue again from its start. They work while typing, so a line can be fixed without the mouse. */
+function onEditorKey(e: KeyboardEvent): boolean {
+  if (!e.altKey || e.ctrlKey || e.metaKey || !inResult.value) return false
+  const list = listedCues.value.filter((c) => !c.pending)
+  const k = e.key.toLowerCase()
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    if (!list.length) return false
+    const i = list.findIndex((c) => c.id === selectedId.value)
+    const j = i < 0 ? 0 : Math.max(0, Math.min(list.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))
+    const c = list[j]!
+    selectedId.value = c.id
+    seek(c)
+    focusRow(c.id)
+    return true
+  }
+  if (e.code === 'KeyP' || k === 'p') {
+    const v = video.value
+    if (!v) return false
+    if (v.paused) void v.play().catch(() => undefined)
+    else v.pause()
+    return true
+  }
+  if (e.code === 'KeyR' || k === 'r') {
+    const c = selected.value
+    if (!c || !video.value) return false
+    seek(c)
+    void video.value.play().catch(() => undefined)
+    return true
+  }
+  return false
+}
 function onKey(e: KeyboardEvent) {
-  if (e.key !== '[' && e.key !== ']') return
+  if (onEditorKey(e)) { e.preventDefault(); return }
   const el = e.target as HTMLElement | null
   if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return
+  // Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z or Ctrl+Y: the list's own undo (inside a text box the browser's undo works on its text)
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key.toLowerCase() === 'z' || e.key.toLowerCase() === 'y')) {
+    if (!canEdit.value) return
+    e.preventDefault()
+    if (e.key.toLowerCase() === 'y' || e.shiftKey) redo()
+    else undo()
+    return
+  }
+  if (e.key !== '[' && e.key !== ']') return
   const c = selected.value
   if (!c || !video.value) return
   const now = Math.round(video.value.currentTime * 1000) / 1000
+  if (e.key === ']' && now <= c.start) return
+  remember()
   if (e.key === '[') {
     c.start = now
     if (c.end <= now) c.end = Math.round((now + 1) * 1000) / 1000
   } else {
-    if (now <= c.start) return
     c.end = now
   }
   e.preventDefault()
@@ -633,15 +878,130 @@ function onKey(e: KeyboardEvent) {
 onMounted(() => window.addEventListener('keydown', onKey))
 onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 
-function save(ext: 'srt' | 'vtt') {
-  const note = markMachine.value ? `Machine-generated by NationSub v${appVersion} (speech recognition${showingTranslated.value ? ' and machine translation' : ''}), not reviewed by a person.` : ''
-  const body = ext === 'srt' ? toSrt(shownCues.value, viewRtl.value) : toVtt(shownCues.value, viewRtl.value, note)
-  const url = URL.createObjectURL(new Blob([body], { type: 'text/plain;charset=utf-8' }))
+// ---- editing the list by hand (src/lib/editOps.ts): split, merge, add, delete, find and replace, undo ----
+/** structure may change only while nothing writes to the list: not during a run or an AI pass */
+const canEdit = computed(() => (phase.value === 'done' || phase.value === 'paused') && !againRunning.value && !localRunning.value && !burnRunning.value)
+const history = new EditHistory(200)
+const historyTick = ref(0) // makes canUndo/canRedo reactive
+const canUndo = computed(() => (historyTick.value, history.canUndo))
+const canRedo = computed(() => (historyTick.value, history.canRedo))
+/** snapshot of the list BEFORE a change */
+function remember() { history.record(committed.value); historyTick.value++ }
+function setList(list: typeof tracks.original) { tracks.original = list }
+function undo() {
+  const prev = history.undo(committed.value)
+  historyTick.value++
+  if (prev) { setList(prev); editNote.value = t('editUndone') }
+}
+function redo() {
+  const next = history.redo(committed.value)
+  historyTick.value++
+  if (next) { setList(next); editNote.value = t('editRedone') }
+}
+// typing: one undo step per text box visit (taken on the first keystroke, so a click alone adds none)
+let typingSnap = false
+function onRowFocus(c: Cue) { if (!c.pending) selectedId.value = c.id; typingSnap = false }
+function onRowInput(c: Cue, v: string) {
+  if (!typingSnap) { remember(); typingSnap = true }
+  setRowText(c, v)
+}
+const editNote = ref('')
+function editOp(op: 'split' | 'merge' | 'add' | 'delete') {
+  if (!canEdit.value) return
+  editNote.value = ''
+  const id = selectedId.value
+  const list = committed.value
+  if (op === 'add') {
+    remember()
+    const r = addCueAfter(list, selected.value ? id : null)
+    setList(r.cues); fixOverlaps()
+    selectedId.value = r.id
+    editNote.value = t('editAdded')
+    focusRow(r.id)
+    return
+  }
+  if (id === null || !selected.value) return
+  const next = op === 'split' ? splitCue(list, id, video.value?.currentTime) : op === 'merge' ? mergeWithNext(list, id) : deleteCue(list, id)
+  if (!next) { editNote.value = t(op === 'split' ? 'editCantSplit' : op === 'merge' ? 'editCantMerge' : 'editCantDelete'); return }
+  remember()
+  const i = list.findIndex((c) => c.id === id)
+  setList(next); fixOverlaps()
+  if (op === 'delete') selectedId.value = committed.value[Math.min(i, committed.value.length - 1)]?.id ?? null
+  editNote.value = t(op === 'split' ? 'editSplitDone' : op === 'merge' ? 'editMerged' : 'editDeleted')
+}
+function focusRow(id: number) {
+  setTimeout(() => {
+    const el = document.querySelector<HTMLTextAreaElement>(`[data-cue="${id}"] textarea`)
+    el?.focus(); el?.scrollIntoView({ block: 'nearest' })
+  }, 30)
+}
+// find and replace, in the language shown
+const findText = ref('')
+const replaceText = ref('')
+const findOpts = reactive<FindOptions>({ caseSensitive: false, wholeWord: false })
+const findCount = computed(() => countMatches(committed.value.map(rowText), findText.value, findOpts))
+const findNote = ref('')
+function doReplaceAll() {
+  if (!canEdit.value || !findCount.value) return
+  remember()
+  const n = findCount.value
+  for (const c of committed.value) {
+    const before = rowText(c)
+    const after = replaceAll(before, findText.value, replaceText.value, findOpts)
+    if (after !== before) setRowText(c, after)
+  }
+  findNote.value = t('findReplaced', { n })
+}
+let findPos = -1
+function findNext() {
+  const q = findText.value
+  if (!q) return
+  const list = committed.value
+  for (let k = 1; k <= list.length; k++) {
+    const i = (findPos + k) % list.length
+    if (countMatches([rowText(list[i]!)], q, findOpts)) {
+      findPos = i
+      onlyCheck.value = false
+      selectedId.value = list[i]!.id
+      seek(list[i]!)
+      focusRow(list[i]!.id)
+      return
+    }
+  }
+}
+watch(findText, () => { findPos = -1; findNote.value = '' })
+// a new film starts with an empty history
+watch(file, () => { history.clear(); historyTick.value++; selectedId.value = null })
+
+function download(name: string, body: string | Blob) {
+  const url = URL.createObjectURL(typeof body === 'string' ? new Blob([body], { type: 'text/plain;charset=utf-8' }) : body)
   const a = document.createElement('a')
   a.href = url
-  a.download = downloadName(file.value?.name ?? 'subtitles', viewLang.value, ext)
+  a.download = name
   a.click()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
+  setTimeout(() => URL.revokeObjectURL(url), typeof body === 'string' ? 1000 : 60_000)
+}
+const machineNote = (translated: boolean) => {
+  if (!markMachine.value) return ''
+  // an opened subtitle file was made by someone else: only a machine translation is NationSub's
+  if (imported.value) return translated ? `Machine-translated by NationSub v${appVersion}, not reviewed by a person.` : ''
+  return `Machine-generated by NationSub v${appVersion} (speech recognition${translated ? ' and machine translation' : ''}), not reviewed by a person.`
+}
+/** "Film.fa.srt" opened → downloads named "Film.en.srt", not "Film.fa.en.srt" */
+const baseName = computed(() => file.value?.name ?? (subsFile.value ? subsFile.value.name.replace(SUBS_RE, '').replace(/\.[a-z]{2,3}(?:[-_][a-z]{2,4})?$/i, '') + '.x' : 'subtitles'))
+function save(ext: 'srt' | 'vtt') {
+  const note = machineNote(showingTranslated.value)
+  const body = ext === 'srt' ? toSrt(shownCues.value, viewRtl.value) : toVtt(shownCues.value, viewRtl.value, note)
+  download(downloadName(baseName.value, viewLang.value, ext), body)
+}
+/** both languages in each cue: the original on top, the translation under it */
+function saveBoth(ext: 'srt' | 'vtt') {
+  const both = bilingualCues(cues.value.filter((c) => !c.pending))
+  const body = ext === 'srt' ? toSrt(both, 'auto') : toVtt(both, 'auto', machineNote(true))
+  download(downloadName(baseName.value, `${spokenResult.value}-${target.value}`, ext), body)
+}
+function saveText() {
+  download(downloadName(baseName.value, viewLang.value, 'txt'), toPlainText(shownCues.value))
 }
 
 async function clearModels() {
@@ -660,6 +1020,13 @@ const shownFiles = computed(() => Object.entries(files).filter(([, f]) => stage.
 const spokenName = computed(() => (detected.value ? getLanguage(detected.value.lang).native : ''))
 const guessName = computed(() => (detected.value ? getLanguage(detected.value.guess).native : ''))
 const unsure = computed(() => !!detected.value && !detected.value.confident)
+/** Auto-detect hears spoken Urdu as Hindi (they sound almost the same; Language detection lab, FLEURS): offer a one-tap fix. */
+const CONFUSED_WITH: Record<string, string[]> = { hi: ['ur'] }
+/** one-tap buttons when detection is not sure: its guess, the last choice and the app's three; the rest in a list */
+const quickLangs = computed(() => {
+  const codes = [...new Set([detected.value?.guess, lastSpoken(), ...CORE_LANGUAGES].filter((c): c is string => !!c && LANGUAGES.some((l) => l.code === c)))]
+  return codes.map((c) => getLanguage(c))
+})
 const fraction = computed(() => (progress.value.total ? Math.min(1, progress.value.done / progress.value.total) : 0))
 const progressLine = computed(() => {
   const p = progress.value
@@ -707,6 +1074,11 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
           <strong>{{ file ? file.name : t('drop') }}</strong>
           <small v-if="probe?.duration" data-test="duration">{{ formatClock(probe.duration) }}</small>
           <small>{{ t('dropHint') }}</small>
+        </label>
+        <label class="open-subs" data-test="open-subs-label">
+          <input type="file" accept=".srt,.vtt,.ass,.ssa,text/vtt,application/x-subrip" data-test="open-subs" @change="importSubs(($event.target as HTMLInputElement).files?.[0])" />
+          <span>📄 {{ t('importOpen') }}</span>
+          <small class="hint">{{ t('importOpenHint') }}</small>
         </label>
 
         <div class="controls">
@@ -853,7 +1225,10 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
             <p v-if="wasHidden" class="notice warn" role="status" data-test="was-hidden">{{ t('wasHidden') }}</p>
             <p v-if="aiOn && aiProgress" class="hint" data-test="ai-progress">{{ aiProgress }}</p>
             <p v-if="aiOn && aiModelInUse" class="hint" data-test="ai-model-in-use">{{ t('aiModelInUse', { m: aiModelInUse }) }}</p>
-            <p v-if="detected && detected.confident" class="hint" data-test="detected">{{ t('detected', { l: spokenName }) }}</p>
+            <p v-if="detected && detected.confident" class="hint" data-test="detected">
+{{ t('detected', { l: spokenName }) }}
+              <template v-for="alt in (CONFUSED_WITH[detected.lang] ?? [])" :key="alt"> · <button class="link" :data-test="'confused-' + alt" @click="restartWithLanguage(alt)">{{ t('detectedMaybe', { l: getLanguage(alt).native }) }}</button></template>
+            </p>
             <div v-if="unsure" class="unsure" role="alert" data-test="detect-unsure">
               <p>
 <strong>{{ t('detectUnsure', { g: guessName }) }}</strong>
@@ -861,7 +1236,11 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
 </p>
               <p class="hint">{{ t('detectSetByHand') }}</p>
               <div class="actions">
-                <button v-for="l in LANGUAGES" :key="l.code" class="ghost" :data-test="'set-lang-' + l.code" @click="restartWithLanguage(l.code)">{{ l.native }}</button>
+                <button v-for="l in quickLangs" :key="l.code" class="ghost" :data-test="'set-lang-' + l.code" @click="restartWithLanguage(l.code)">{{ l.native }}</button>
+                <select class="other-lang" :aria-label="t('otherLanguage')" data-test="set-lang-other" @change="restartWithLanguage(($event.target as HTMLSelectElement).value)">
+                  <option value="" selected disabled>{{ t('otherLanguage') }}</option>
+                  <option v-for="l in LANGUAGES.filter((x) => !quickLangs.includes(x))" :key="l.code" :value="l.code">{{ l.native }}</option>
+                </select>
               </div>
             </div>
             <p v-if="modelHost && (stage === 'loading' || modelHost.failed)" class="hint" data-test="model-host">{{ t('modelHost', { h: modelHost.host }) }}<template v-if="modelHost.failed"> · {{ t('modelHostFailed', { f: modelHost.failed }) }}</template></p>
@@ -889,7 +1268,7 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
             </div>
           </section>
 
-          <div v-if="inResult" class="player">
+          <div v-if="inResult && videoUrl" class="player">
             <video ref="video" :src="videoUrl" controls playsinline data-test="video" @timeupdate="onTime">
               <track :key="vttUrl" kind="subtitles" :src="vttUrl" :srclang="viewLang" :label="getLanguage(viewLang).native" default />
             </video>
@@ -906,7 +1285,84 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
             <button class="primary" data-test="dl-vtt" @click="save('vtt')">{{ t('downloadVtt') }}</button>
             <button v-if="phase === 'done'" class="ghost wide" data-test="new-file" @click="phase = 'idle'">{{ t('newFile') }}</button>
           </div>
+          <details class="more-dl" data-test="more-downloads">
+            <summary class="hint">{{ t('moreDownloads') }}</summary>
+            <div class="actions">
+              <button v-if="hasBoth" class="ghost" data-test="dl-both-srt" @click="saveBoth('srt')">{{ t('downloadBoth', { x: '.srt' }) }}</button>
+              <button v-if="hasBoth" class="ghost" data-test="dl-both-vtt" @click="saveBoth('vtt')">{{ t('downloadBoth', { x: '.vtt' }) }}</button>
+              <button class="ghost" data-test="dl-txt" @click="saveText">{{ t('downloadTxt') }}</button>
+            </div>
+            <small v-if="hasBoth" class="hint">{{ t('downloadBothHint') }}</small>
+          </details>
+          <details v-if="canBurn || burnRunning" class="more-dl burn" data-test="burn" :open="burnRunning">
+            <summary class="hint">🎞 {{ t('burnTitle') }}</summary>
+            <p class="hint">{{ t('burnHelp', { l: getLanguage(viewLang).native }) }}</p>
+            <div class="find-opts">
+              <label>{{ t('burnSize') }}
+                <select v-model="burnSize" :disabled="burnRunning" data-test="burn-size">
+                  <option value="small">{{ t('burnSmall') }}</option>
+                  <option value="medium">{{ t('burnMedium') }}</option>
+                  <option value="large">{{ t('burnLarge') }}</option>
+                </select>
+              </label>
+              <label class="check"><input v-model="burnBox" type="checkbox" :disabled="burnRunning" data-test="burn-box" /><span>{{ t('burnBox') }}</span></label>
+              <label class="check"><input v-model="burnTop" type="checkbox" :disabled="burnRunning" data-test="burn-top" /><span>{{ t('burnTop') }}</span></label>
+            </div>
+            <p v-if="burnBig" class="hint warn" data-test="burn-big">{{ t('burnBig') }}</p>
+            <div class="actions">
+              <button v-if="!burnRunning" class="ghost" data-test="burn-start" @click="burn">{{ t('burnStart') }}</button>
+              <button v-else class="ghost" data-test="burn-cancel" @click="cancelBurn">{{ t('cancel') }}</button>
+            </div>
+            <template v-if="burnRunning">
+              <progress :value="burnFraction" max="1" data-test="burn-bar" />
+              <p class="hint" role="status">{{ t('burnProgress', { p: Math.round(burnFraction * 100) }) }}</p>
+            </template>
+          </details>
+          <p v-if="burnNote" class="hint" role="status" data-test="burn-note">{{ burnNote }}</p>
           <p v-if="phase !== 'done'" class="hint">{{ t('partialNote') }}</p>
+          <p v-if="phase !== 'running' && detected && detected.confident && CONFUSED_WITH[detected.lang]" class="hint" data-test="detected-after">
+            {{ t('detected', { l: spokenName }) }}
+            <template v-for="alt in CONFUSED_WITH[detected.lang]" :key="alt"> · <button class="link" :data-test="'confused-after-' + alt" @click="restartWithLanguage(alt)">{{ t('detectedMaybe', { l: getLanguage(alt).native }) }}</button></template>
+          </p>
+          <section v-if="imported && inResult" class="card import-panel" data-test="import-panel">
+            <p class="hint"><strong>📄 {{ subsFile?.name }}</strong></p>
+            <div class="controls">
+              <label>{{ t('importLang') }}
+                <select :value="spokenResult" :disabled="localRunning" data-test="import-lang" @change="setImportLang(($event.target as HTMLSelectElement).value)">
+                  <option v-for="l in LANGUAGES" :key="l.code" :value="l.code">{{ l.native }}</option>
+                </select>
+              </label>
+              <label>{{ t('importTarget') }}
+                <select v-model="target" :disabled="localRunning || againRunning" data-test="import-target">
+                  <option v-for="l in LANGUAGES" :key="l.code" :value="l.code">{{ l.native }}</option>
+                </select>
+              </label>
+            </div>
+            <template v-if="canTranslateHere || localRunning">
+              <p class="hint" data-test="translate-here-note">{{ t(localDownloaded ? 'importTranslateReady' : 'importTranslateDownload', { m: localTranslator.id, mb: localTranslator.approxMB }) }}</p>
+              <template v-if="hasTranslation && localMissing">
+                <label class="check"><input v-model="localOnlyMissing" type="radio" :value="true" :disabled="localRunning" data-test="translate-here-missing" /><span>{{ t('aiAgainMissing', { n: localMissing }) }}</span></label>
+                <label class="check"><input v-model="localOnlyMissing" type="radio" :value="false" :disabled="localRunning" data-test="translate-here-all" /><span>{{ t('aiAgainAll', { n: tracks.original.filter((c) => c.text.trim()).length }) }}</span></label>
+              </template>
+              <div class="actions">
+                <button v-if="!localRunning" class="primary" data-test="translate-here" @click="translateHere">{{ t(hasTranslation && !localMissing ? 'importTranslateAgain' : 'importTranslate', { l: getLanguage(target).native }) }}</button>
+                <button v-else class="ghost" data-test="translate-here-stop" @click="stopHere">{{ t('cancel') }}</button>
+              </div>
+              <p v-if="localStatus" class="hint" role="status" data-test="translate-here-status">{{ localStatus }}</p>
+              <div v-if="localRunning && shownFiles.length">
+                <div v-for="[name, f] in shownFiles" :key="name" class="file">
+                  <span>{{ t('file', { f: String(name).split('/').pop() ?? '', a: mb(f.loaded), b: mb(f.total) }) }}</span>
+                  <progress :value="f.loaded" :max="f.total || 1" />
+                </div>
+              </div>
+              <progress v-if="localRunning && !localStatus" />
+            </template>
+            <button v-if="importRestored" class="ghost wide" data-test="import-fresh" @click="importFresh">{{ t('importFresh') }}</button>
+            <label v-if="!videoUrl" class="open-subs" data-test="import-video-label">
+              <input type="file" accept="video/*,audio/*,.mkv" data-test="import-video" @change="attachVideo" />
+              <span>🎬 {{ t('importAddVideo') }}</span>
+            </label>
+          </section>
           <div v-if="canAiAgain" class="again" data-test="ai-again-box">
             <button class="ghost wide" data-test="ai-again" :disabled="againRunning" @click="openAgain">🤖 {{ t('aiAgain') }}<template v-if="againMissing"> · {{ t('aiAgainMissingShort', { n: againMissing }) }}</template></button>
             <div v-if="againOpen || againRunning" class="card again-panel" data-test="ai-again-panel">
@@ -941,6 +1397,36 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
           </div>
           <div class="editor">
             <p class="hint">{{ t('editHint') }}</p>
+            <div v-if="canEdit" class="edit-bar" role="toolbar" :aria-label="t('editTools')" data-test="edit-bar">
+              <button class="ghost" data-test="undo" :disabled="!canUndo" :title="t('undoKey')" @click="undo">↶ {{ t('undo') }}</button>
+              <button class="ghost" data-test="redo" :disabled="!canRedo" :title="t('redoKey')" @click="redo">↷ {{ t('redo') }}</button>
+              <button class="ghost" data-test="split" :disabled="!selected" :title="t('splitHint')" @click="editOp('split')">✂ {{ t('split') }}</button>
+              <button class="ghost" data-test="merge" :disabled="!selected" @click="editOp('merge')">⤓ {{ t('merge') }}</button>
+              <button class="ghost" data-test="add" @click="editOp('add')">＋ {{ t(selected ? 'addAfter' : 'addFirst') }}</button>
+              <button class="ghost" data-test="delete" :disabled="!selected" @click="editOp('delete')">🗑 {{ t('deleteCue') }}</button>
+            </div>
+            <p v-if="editNote" class="hint" role="status" data-test="edit-note">{{ editNote }}</p>
+            <p class="hint keys" data-test="edit-keys">{{ t('editKeys') }}</p>
+            <details v-if="canEdit" class="sync card" data-test="find">
+              <summary>{{ t('findTitle') }}</summary>
+              <div class="sync-row">
+                <label>{{ t('findLabel') }}
+                  <input v-model="findText" type="search" dir="auto" data-test="find-text" @keydown.enter.prevent="findNext" />
+                </label>
+                <label>{{ t('replaceLabel') }}
+                  <input v-model="replaceText" type="text" dir="auto" data-test="replace-text" />
+                </label>
+              </div>
+              <div class="find-opts">
+                <label class="check"><input v-model="findOpts.caseSensitive" type="checkbox" data-test="find-case" /><span>{{ t('findCase') }}</span></label>
+                <label class="check"><input v-model="findOpts.wholeWord" type="checkbox" data-test="find-word" /><span>{{ t('findWord') }}</span></label>
+              </div>
+              <div class="sync-row">
+                <button class="ghost" data-test="find-next" :disabled="!findCount" @click="findNext">{{ t('findNext') }}</button>
+                <button class="ghost" data-test="replace-all" :disabled="!findCount" @click="doReplaceAll">{{ t('replaceAll', { n: findCount }) }}</button>
+              </div>
+              <p v-if="findText" class="hint" role="status" data-test="find-count">{{ findNote || t('findCount', { n: findCount }) }}</p>
+            </details>
             <details class="sync card" data-test="sync-tools">
               <summary>{{ t('syncTitle') }}</summary>
               <p class="hint" data-test="sync-selected">{{ selected ? t('syncSelected', { n: committed.indexOf(selected) + 1, t: formatClock(selected.start) }) : t('syncSelectFirst') }}</p>
@@ -963,14 +1449,14 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
             </details>
             <label v-if="toCheck || onlyCheck" class="check only-check"><input v-model="onlyCheck" type="checkbox" data-test="only-check" /><span>{{ t('onlyCheck', { n: toCheck }) }}</span></label>
             <div class="rows" data-test="rows">
-              <div v-for="c in listedCues" :key="(c.pending ? 'p' : 'c') + c.id" class="row" :class="{ active: isActive(c), pending: c.pending, selected: !c.pending && c.id === selectedId }" data-test="row" :title="c.pending ? t('stillFinishing') : ''" @click="pick(c)" @focusin="!c.pending && (selectedId = c.id)">
+              <div v-for="c in listedCues" :key="(c.pending ? 'p' : 'c') + c.id" class="row" :class="{ active: isActive(c), pending: c.pending, selected: !c.pending && c.id === selectedId }" data-test="row" :data-cue="c.id" :title="c.pending ? t('stillFinishing') : ''" @click="pick(c)" @focusin="onRowFocus(c)">
                 <div class="times" dir="ltr">
                   <input type="number" step="0.1" min="0" inputmode="decimal" :value="c.start" :disabled="c.pending" :aria-label="t('start')" @click.stop @change="editTime(c, 'start', $event)" />
                   <span aria-hidden="true">→</span>
                   <input type="number" step="0.1" min="0" inputmode="decimal" :value="c.end" :disabled="c.pending" :aria-label="t('end')" @click.stop @change="editTime(c, 'end', $event)" />
                 </div>
                 <p v-if="checksOf(c).length" class="row-check" data-test="row-check">⚠ {{ checksOf(c).map((r) => t('check_' + r)).join(' · ') }}</p>
-                <textarea :value="rowText(c)" rows="2" :disabled="c.pending || translationPending(c)" :placeholder="translationPending(c) ? '…' : ''" :dir="viewRtl ? 'rtl' : 'ltr'" :class="{ rtl: viewRtl }" :aria-label="t('text')" data-test="row-text" @click.stop @input="setRowText(c, ($event.target as HTMLTextAreaElement).value)" />
+                <textarea :value="rowText(c)" rows="2" :disabled="c.pending || translationPending(c)" :placeholder="translationPending(c) ? '…' : ''" :dir="viewRtl ? 'rtl' : 'ltr'" :class="{ rtl: viewRtl }" :aria-label="t('text')" data-test="row-text" @click.stop @input="onRowInput(c, ($event.target as HTMLTextAreaElement).value)" />
               </div>
             </div>
           </div>

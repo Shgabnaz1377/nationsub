@@ -23,8 +23,9 @@ export const MODEL_HOSTS = modelHosts()
 
 export type Quality = 'fast' | 'better'
 
-/** Persian (or an unknown language that may be Persian) needs the stronger model: Fast is weak there. */
-export const defaultQuality = (spoken: string): Quality => (spoken === 'auto' || spoken === 'fa' ? 'better' : 'fast')
+/** Whisper base is good enough only for the languages it saw most of; everything else (and auto-detect) gets Better. */
+const FAST_IS_FINE = ['en', 'it', 'es', 'fr', 'de', 'pt', 'nl']
+export const defaultQuality = (spoken: string): Quality => (FAST_IS_FINE.includes(spoken) ? 'fast' : 'better')
 
 export interface DeviceCaps {
   webgpu: boolean
