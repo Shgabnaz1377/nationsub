@@ -59,8 +59,10 @@ for (const code of langs) {
 const rows = [MODELS.length === 1 ? `| language | clips | – | – | ${MODELS[0]!.split('/').pop()} WER | CER |` : '| language | clips | Fast WER | Fast CER | Better WER | Better CER |', '|---|---|---|---|---|---|']
 const results = new Map<string, Record<string, { wer: number; cer: number; n: number }>>()
 for (const spec of MODELS) {
+  // id@dtype, or id@encoder+decoder (the app's Better on WebGPU is fp16 encoder + q4 decoder)
   const [id, dtype = 'q8'] = spec.split('@') as [string, string]
-  const asr = await pipeline('automatic-speech-recognition', id, { dtype: { encoder_model: dtype, decoder_model_merged: dtype } as never, device: 'cpu' })
+  const [enc, dec = enc] = dtype.split('+') as [string, string]
+  const asr = await pipeline('automatic-speech-recognition', id, { dtype: { encoder_model: enc, decoder_model_merged: dec } as never, device: 'cpu' })
   for (const code of langs) {
     const files = readdirSync(join(root, code)).filter((f) => f.endsWith('.wav') && refs.get(code)!.has(f)).sort().slice(0, N)
     let wErr = 0, wLen = 0, cErr = 0, cLen = 0
