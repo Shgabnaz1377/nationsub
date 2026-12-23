@@ -9,6 +9,9 @@ on:
       n:
         description: 'Clips per language'
         default: '10'
+      models:
+        description: 'Models (id@dtype, comma-separated)'
+        default: 'onnx-community/whisper-base@q8,onnx-community/whisper-small@q8'
   push:
     branches: ['werlab/**']
 
@@ -42,5 +45,5 @@ jobs:
             rm -rf "$RUNNER_TEMP/tmp-$code"
           done
           du -sh "$RUNNER_TEMP/fleurs"
-      - run: node --experimental-strip-types --no-warnings scripts/lab/wer-lab.ts "$RUNNER_TEMP/fleurs" --n '${{ inputs.n || '10' }}'
+      - run: node --experimental-strip-types --no-warnings scripts/lab/wer-lab.ts "$RUNNER_TEMP/fleurs" --n '${{ inputs.n || '10' }}' --models "${{ inputs.models || (startsWith(github.ref_name, 'werlab/turbo') && 'onnx-community/whisper-large-v3-turbo@q8') || 'onnx-community/whisper-base@q8,onnx-community/whisper-small@q8' }}"
       - run: cat "$RUNNER_TEMP/fleurs/wer-report.md" >> "$GITHUB_STEP_SUMMARY"

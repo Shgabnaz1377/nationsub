@@ -56,7 +56,7 @@ for (const code of langs) {
   }
   refs.set(code, m)
 }
-const rows = ['| language | clips | Fast WER | Fast CER | Better WER | Better CER |', '|---|---|---|---|---|---|']
+const rows = [MODELS.length === 1 ? `| language | clips | – | – | ${MODELS[0]!.split('/').pop()} WER | CER |` : '| language | clips | Fast WER | Fast CER | Better WER | Better CER |', '|---|---|---|---|---|---|']
 const results = new Map<string, Record<string, { wer: number; cer: number; n: number }>>()
 for (const spec of MODELS) {
   const [id, dtype = 'q8'] = spec.split('@') as [string, string]
@@ -80,10 +80,10 @@ for (const spec of MODELS) {
   await asr.dispose()
 }
 const pct = (x: number | undefined) => (x === undefined ? '–' : `${Math.round(x * 100)}%`)
-const [fast, better] = MODELS.map((m) => m.split('@')[0]!)
+const [fast, better] = MODELS.length === 1 ? [undefined, MODELS[0]!.split('@')[0]!] : MODELS.map((m) => m.split('@')[0]!)
 for (const code of langs) {
   const r = results.get(code)!
-  rows.push(`| ${getLanguage(code).english} (${code}) | ${r[fast!]?.n ?? r[better!]?.n ?? 0} | ${pct(r[fast!]?.wer)} | ${pct(r[fast!]?.cer)} | ${pct(r[better!]?.wer)} | ${pct(r[better!]?.cer)} |`)
+  rows.push(`| ${getLanguage(code).english} (${code}) | ${(fast ? r[fast]?.n : undefined) ?? r[better!]?.n ?? 0} | ${pct(fast ? r[fast]?.wer : undefined)} | ${pct(fast ? r[fast]?.cer : undefined)} | ${pct(r[better!]?.wer)} | ${pct(r[better!]?.cer)} |`)
 }
 const report = `# Accuracy lab\n\nFLEURS read speech, first ${N} test clips per language (first 30 s), the language set by hand. Fast = ${fast}, Better = ${better} (q8, CPU).\nWER = word error rate, CER = character error rate, on normalised text. Lower is better; for Chinese and Japanese read the CER.\n\n${rows.join('\n')}\n`
 writeFileSync(join(root, 'wer-report.md'), report)
