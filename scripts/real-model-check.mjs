@@ -131,7 +131,9 @@ for (const c of CASES) {
     let pass = true
     let knownLimit = false
     if (c.detected) {
-      const good = detected.includes(c.detected) || (flagged && /Using/.test(detected) && detected.includes(c.detected))
+      // the "not sure" box lists every language as a button, so only the guess itself counts (not the buttons)
+      const said = flagged ? (/best guess: ([^)]+)\)/.exec(detected)?.[1] ?? '') + ' ' + (/Using ([^,]+),/.exec(detected)?.[1] ?? '') : detected
+      const good = said.includes(c.detected)
       const wrongButFlagged = !good && flagged && c.mustFlagIfWrong
       r.notes.push(`detection: "${detected}" ${good ? 'OK' : wrongButFlagged ? 'WRONG but the app said it is not sure (alert + buttons shown)' : 'WRONG'}`)
       if (wrongButFlagged) knownLimit = true
