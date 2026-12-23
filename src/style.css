@@ -180,3 +180,9 @@ footer { display: grid; justify-items: center; gap: 0; } .ver { color: var(--mut
 .ai-badge { margin: 0; font-weight: 600; color: var(--accent); }
 .ai-choice { margin: 0; padding-inline-start: 1.2em; display: grid; gap: 4px; font-size: .9rem; color: var(--muted); }
 .ai-choice strong { color: var(--text); }
+.edit-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.edit-bar button { flex: 1 1 6.5rem; min-height: 44px; padding-inline: 8px; }
+.more-dl { margin: 6px 0 10px; }
+.more-dl summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; }
+.more-dl .actions { margin-top: 6px; }
+.find-opts { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 4px 0; }

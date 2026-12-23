@@ -26,11 +26,18 @@ export function rtlLines(text: string): string {
     .join('\n')
 }
 
-function body(cue: Cue, rtl: boolean): string {
+/** a line written in a right-to-left script (Arabic, Persian, Hebrew…) */
+export const RTL_CHARS = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/
+
+/** 'auto': only the lines in a right-to-left script are wrapped (both languages in one cue). */
+export type RtlMode = boolean | 'auto'
+
+function body(cue: Cue, rtl: RtlMode): string {
+  if (rtl === 'auto') return cue.text.split('\n').map((l) => (RTL_CHARS.test(l) ? rtlLines(l) : l)).join('\n')
   return rtl ? rtlLines(cue.text) : cue.text
 }
 
-export function toSrt(cues: Cue[], rtl = false): string {
+export function toSrt(cues: Cue[], rtl: RtlMode = false): string {
   return (
     cues
       .map(
@@ -42,7 +49,7 @@ export function toSrt(cues: Cue[], rtl = false): string {
 }
 
 /** `note`: a WebVTT NOTE block after the header (e.g. "machine-generated, not reviewed"); players do not show it. */
-export function toVtt(cues: Cue[], rtl = false, note = ''): string {
+export function toVtt(cues: Cue[], rtl: RtlMode = false, note = ''): string {
   const blocks = cues.map(
     (c, i) =>
       `${i + 1}\n${formatTimestamp(c.start, '.')} --> ${formatTimestamp(c.end, '.')}\n${body(c, rtl)}\n`,
@@ -53,7 +60,58 @@ export function toVtt(cues: Cue[], rtl = false, note = ''): string {
 }
 
 /** "My Video.mp4" + "fa" + "srt" → "My Video.fa.srt" */
-export function downloadName(videoName: string, lang: string, ext: 'srt' | 'vtt'): string {
+export function downloadName(videoName: string, lang: string, ext: 'srt' | 'vtt' | 'txt'): string {
   const base = videoName.replace(/\.[^./\\]+$/, '').replace(/[\\/:*?"<>|]+/g, '_').trim() || 'subtitles'
   return `${base}.${lang}.${ext}`
+}
+
+/** "01:02:03,456", "01:02:03.456", "02:03.456" or "1:02:03.4" → seconds; null when it is not a time */
+export function parseTimestamp(s: string): number | null {
+  const m = /^\s*(?:(\d+):)?(\d{1,2}):(\d{1,2})(?:[.,](\d{1,3}))?\s*$/.exec(s)
+  if (!m) return null
+  const h = m[1] ? Number(m[1]) : 0
+  const min = Number(m[2])
+  const sec = Number(m[3])
+  if (min > 59 || sec > 59) return null
+  const frac = m[4] ? Number(m[4].padEnd(3, '0')) / 1000 : 0
+  return h * 3600 + min * 60 + sec + frac
+}
+
+/** direction marks that NationSub (and other tools) put around lines, and VTT/SRT markup */
+const MARKS = /[\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g
+const TAGS = /<\/?(?:[a-z][a-z0-9.]*|\d[\d:.]*)(?:\s[^>]*)?>|\{\\[^}]*\}/gi
+
+/**
+ * Read an .srt or .vtt file into cues (numbers, NOTE/STYLE/REGION blocks, cue settings, markup such
+ * as <i> or {\an8} and direction marks are dropped; line breaks are kept). Cues come out in time order
+ * with ids 1, 2, 3… Blocks that have no valid "start --> end" line are skipped and counted.
+ */
+export function parseSubtitles(input: string): { cues: Cue[]; skipped: number } {
+  const text = input.replace(/^\ufeff/, '').replace(/\r\n?/g, '\n')
+  const blocks = text.split(/\n[ \t]*\n+/)
+  const cues: Cue[] = []
+  let skipped = 0
+  for (const raw of blocks) {
+    const lines = raw.split('\n').filter((l, i, a) => i < a.length - 1 || l.trim())
+    if (!lines.length || !lines.some((l) => l.trim())) continue
+    const first = lines.findIndex((l) => l.includes('-->'))
+    if (first < 0) {
+      // WEBVTT header, NOTE, STYLE and REGION blocks carry no cue; anything else is a broken block
+      if (!/^(WEBVTT|NOTE|STYLE|REGION)\b/.test(lines[0]!.trim()) && !/^\d+$/.test(lines.join('').trim())) skipped++
+      continue
+    }
+    const [a, rest] = lines[first]!.split('-->')
+    const start = parseTimestamp(a ?? '')
+    const end = parseTimestamp((rest ?? '').trim().split(/\s+/)[0] ?? '')
+    if (start === null || end === null || end <= start) { skipped++; continue }
+    const body = lines
+      .slice(first + 1)
+      .map((l) => l.replace(TAGS, '').replace(MARKS, '').trim())
+      .filter(Boolean)
+      .join('\n')
+    cues.push({ id: 0, start, end, text: body })
+  }
+  cues.sort((x, y) => x.start - y.start)
+  cues.forEach((c, i) => (c.id = i + 1))
+  return { cues, skipped }
 }
