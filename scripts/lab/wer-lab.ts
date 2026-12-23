@@ -65,7 +65,17 @@ for (const spec of MODELS) {
     const files = readdirSync(join(root, code)).filter((f) => f.endsWith('.wav') && refs.get(code)!.has(f)).sort().slice(0, N)
     let wErr = 0, wLen = 0, cErr = 0, cLen = 0
     for (const f of files) {
-      const out = (await asr(readAudio(join(root, code, f)), { language: getLanguage(code).whisper, task: 'transcribe' } as never)) as { text: string }
+      // the app's own decoding settings (src/worker/whisper.worker.ts), so the numbers are the app's
+      const out = (await asr(readAudio(join(root, code, f)), {
+        language: getLanguage(code).whisper,
+        task: 'transcribe',
+        return_timestamps: true,
+        no_repeat_ngram_size: 4,
+        num_beams: 1,
+        do_sample: false,
+        chunk_length_s: 30,
+        stride_length_s: 5,
+      } as never)) as { text: string }
       const ref = normalise(refs.get(code)!.get(f)!)
       const hyp = normalise(out.text)
       const w = editCount(words(ref), words(hyp))
