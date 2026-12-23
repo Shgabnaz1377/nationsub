@@ -1,6 +1,6 @@
 # NationSub
 
-Subtitles for any video, in the language you want. **English, Italian and Persian (Farsi)** first, both as the spoken language and as the subtitle language.
+Subtitles for any video, in the language you want. Made first for **English, Italian and Persian (Farsi)** (also the interface languages); since v1.9 also Arabic, Armenian, Azerbaijani, Bengali, Dutch, French, German, Greek, Hebrew, Hindi, Indonesian, Korean, Pashto, Polish, Portuguese, Romanian, Russian, Spanish, Swedish, Tajik, Turkish, Ukrainian, Urdu and Vietnamese, both as the spoken language and as the subtitle language.
 
 Live: https://shgabnaz1377.github.io/nationsub/
 
@@ -34,6 +34,18 @@ When a run is finished (or stopped), the list has editing tools. Select a cue by
 ## Video with the subtitles in the picture
 
 **Video with the subtitles in the picture** (under *More downloads*) makes a copy of the film with the subtitles drawn into every frame, in the language shown (switch *Translated / Original* first), for phones, social media and players that cannot load subtitle files. Text size (small, medium, large) and an optional dark box behind the text; Persian lines are drawn right to left in Vazirmatn. It runs on this computer with WebCodecs ([Mediabunny](https://mediabunny.dev)): each frame is decoded, the cue on screen at that moment is drawn on it, and the frame is encoded again (H.264 in mp4 when the browser can encode it, otherwise VP9/VP8 in WebM); the sound is copied as it is when the new file can hold it, otherwise re-encoded, and the page says if it could not be kept. Chrome and Edge ask where to save it and write it straight to disk, so a film of several GB does not need to fit in memory; other browsers build it in memory and download it (the page warns above 1.5 GB). It takes about as long as the film, often longer, because every frame is encoded again. Checked in the browser tests on a real H.264/AAC mp4: text is in the frames where a cue is on screen and not in the gaps, and the copy has picture and sound.
+
+## Languages
+
+27 languages can be spoken in the film and chosen for the subtitles: English, Italiano, فارسی first, then Arabic, Armenian, Azerbaijani, Bengali, Dutch, French, German, Greek, Hebrew, Hindi, Indonesian, Korean, Pashto, Polish, Portuguese, Romanian, Russian, Spanish, Swedish, Tajik, Turkish, Ukrainian, Urdu, Vietnamese. All of them are languages that Whisper, NLLB-200 and TranslateGemma know (checked against TranslateGemma's own chat template). Auto-detect chooses among all of them. *Fast* is the default only for English, Italian, Spanish, French, German, Portuguese and Dutch, where Whisper base is good; every other language starts on *Better*. The Persian-specific help (glossary, idioms, colloquial rewriting, the AI's Persian notes) is used only for Persian; right-to-left marks go on Persian, Arabic, Urdu, Pashto and Hebrew lines. "Not translated" in *Cues to check* now means the line is mostly not in the subtitle language's writing system (any script, not only Persian). The interface itself stays in English, Italian and Persian.
+
+## Works offline after the first visit
+
+After the page has been opened once, it opens again without internet (a service worker keeps the page's own files; the speech and translation models were already kept on the computer). Useful when the internet is cut or slow: open the page and make subtitles as usual. The file reader and the video maker are loaded only when first used (the first page load went from 911 kB to 271 kB of script), so open one film once while online to have everything.
+
+## Keyboard
+
+In the editor, also while typing: **Alt+↑ / Alt+↓** previous/next cue (the video jumps there and the cursor goes into its text), **Alt+P** play/pause, **Alt+R** play the selected cue again. Outside text boxes: **Ctrl+Z / Ctrl+Shift+Z** undo/redo, **[ / ]** set the selected cue's start/end to the video's time. An automatic accessibility check (axe-core, WCAG 2.1 A/AA) runs in the browser tests on the start screen and the editor, in English and Persian, light and dark; it found and fixed low colour contrast of the blue accent (now 5.3:1 on white) and of white text on the blue buttons in dark mode.
 
 ## Subtitles you already have (.srt, .vtt)
 
@@ -198,6 +210,6 @@ CI runs lint, typecheck, Vitest, build and the Playwright tests (worker mocked, 
 
 ## Next
 
-Not yet: burning subtitles into the video file (ffmpeg.wasm), YouTube links, accounts, any server. More languages are planned; the language list lives in `src/lib/languages.ts` and nothing else assumes three.
+Not yet: YouTube links, accounts, any server. Chinese and Japanese (subtitle lines there are cut by characters, not at spaces, which the cue builder does not do yet). Languages live in `src/lib/languages.ts`.
 
 Made by [Shabnaz Ghaffari](https://www.shabnazghaffari.com/projects).
