@@ -9,6 +9,7 @@
 - **Lighter first load:** the file reader and the video maker (Mediabunny) are loaded when first used; the page's script went from 911 kB to 271 kB (258 → 95 kB gzipped).
 - **Works offline after the first visit** (`public/sw.js`): the page's own files are kept by a service worker (page network-first, hashed files cache-first, old versions removed); browser test: reload with the network off, the page opens and reads a file.
 - **Accessibility:** axe-core (WCAG 2.1 A/AA) in the browser tests on the start screen and editor (en/fa, light/dark); fixed the accent's contrast (#2f6bff → #2860e8, 5.3:1) and dark text on the accent in dark mode. Editor keys while typing: Alt+↑/↓, Alt+P, Alt+R.
+- **Old subtitle files open with the right letters** (`src/lib/decode.ts`): a file that is not UTF-8 is read as Windows-1256 (Persian, Arabic), 1251 (Russian), 1253, 1255, GBK, Shift_JIS, EUC-KR or 1252, chosen by which gives the most common letters of its languages; UTF-16 with a byte order mark too. Persian files get Persian ی and ک instead of Arabic ي and ك. **`.ass` / `.ssa`** files open too (Dialogue lines, any Format order, styles and drawings dropped, outline duplicates merged).
 - A test now checks that the Italian and Persian interface have every English string with the same placeholders.
 
 ## 1.8.0

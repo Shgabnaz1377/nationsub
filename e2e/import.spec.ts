@@ -74,3 +74,23 @@ test('a subtitle file dropped on the video box is opened as subtitles; an empty 
   await expect(T(page, 'import-lang')).toHaveValue('en')
   await expect(T(page, 'import-target')).not.toHaveValue('en')
 })
+
+test('an old Persian .srt in Windows-1256 opens with the right letters', async ({ page }) => {
+  await page.goto('./')
+  // "سلام، حالت چطوره؟" and "مرسي، خوبم" saved by an old Windows program (Windows-1256, not UTF-8)
+  const cp1256 = [49, 13, 10, 48, 48, 58, 48, 48, 58, 48, 49, 44, 48, 48, 48, 32, 45, 45, 62, 32, 48, 48, 58, 48, 48, 58, 48, 51, 44, 48, 48, 48, 13, 10, 211, 225, 199, 227, 161, 32, 205, 199, 225, 202, 32, 141, 216, 230, 209, 229, 191, 13, 10, 13, 10, 50, 13, 10, 48, 48, 58, 48, 48, 58, 48, 52, 44, 48, 48, 48, 32, 45, 45, 62, 32, 48, 48, 58, 48, 48, 58, 48, 54, 44, 48, 48, 48, 13, 10, 227, 209, 211, 237, 161, 32, 206, 230, 200, 227, 13, 10]
+  await T(page, 'open-subs').setInputFiles({ name: 'Old.srt', mimeType: 'application/x-subrip', buffer: Buffer.from(cp1256) })
+  await expect(T(page, 'notice')).toContainText('2 subtitles opened')
+  await expect(T(page, 'notice')).toContainText('windows-1256')
+  await expect(T(page, 'import-lang')).toHaveValue('fa')
+  expect(await texts(page)).toEqual(['سلام، حالت چطوره؟', 'مرسی، خوبم']) // Arabic ي turned into Persian ی
+})
+
+test('an .ass file opens without its style codes', async ({ page }) => {
+  await page.goto('./')
+  const ass = '[Script Info]\nTitle: x\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:01.00,0:00:02.50,Default,,0,0,0,,{\\i1}Ciao{\\i0}, come stai?\\NBene.\n'
+  await T(page, 'open-subs').setInputFiles({ name: 'Film.it.ass', mimeType: 'text/plain', buffer: Buffer.from(ass, 'utf8') })
+  await expect(T(page, 'notice')).toContainText('1 subtitles opened')
+  await expect(T(page, 'notice')).not.toContainText('encoding')
+  expect(await texts(page)).toEqual(['Ciao, come stai?\nBene.'])
+})

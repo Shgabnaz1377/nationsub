@@ -86,8 +86,53 @@ const TAGS = /<\/?(?:[a-z][a-z0-9.]*|\d[\d:.]*)(?:\s[^>]*)?>|\{\\[^}]*\}/gi
  * as <i> or {\an8} and direction marks are dropped; line breaks are kept). Cues come out in time order
  * with ids 1, 2, 3… Blocks that have no valid "start --> end" line are skipped and counted.
  */
+/**
+ * Advanced SubStation (.ass / .ssa, common from fansub sites): the Dialogue lines of [Events].
+ * Style overrides ({\\i1}, {\\pos(…)}, drawings) are dropped, \\N becomes a line break.
+ */
+function parseAss(text: string): { cues: Cue[]; skipped: number } {
+  const cues: Cue[] = []
+  let skipped = 0
+  let fields = ['layer', 'start', 'end', 'style', 'name', 'marginl', 'marginr', 'marginv', 'effect', 'text']
+  let inEvents = false
+  for (const raw of text.split('\n')) {
+    const line = raw.trim()
+    if (/^\[.*\]$/.test(line)) { inEvents = /^\[events\]$/i.test(line); continue }
+    if (!inEvents) continue
+    const m = /^(Format|Dialogue)\s*:\s*(.*)$/i.exec(line)
+    if (!m) continue
+    if (m[1]!.toLowerCase() === 'format') { fields = m[2]!.split(',').map((f) => f.trim().toLowerCase()); continue }
+    // the text is the last field and may itself contain commas
+    const parts = m[2]!.split(',')
+    const head = parts.slice(0, fields.length - 1)
+    const body = parts.slice(fields.length - 1).join(',')
+    const at = (name: string) => head[fields.indexOf(name)] ?? ''
+    const start = parseTimestamp(at('start'))
+    const end = parseTimestamp(at('end'))
+    if (start === null || end === null || end <= start) { skipped++; continue }
+    // a drawing ({\\p1}…) is a shape, not words
+    if (/\{[^}]*\\p[1-9]/.test(body)) continue
+    const clean = body
+      .replace(/\{[^}]*\}/g, '')
+      .replace(/\\[Nn]/g, '\n')
+      .replace(/\\h/g, ' ')
+      .split('\n')
+      .map((l) => l.replace(TAGS, '').replace(MARKS, '').trim())
+      .filter(Boolean)
+      .join('\n')
+    if (!clean) continue
+    cues.push({ id: 0, start, end, text: clean })
+  }
+  // the same line twice at the same time (one style for the outline, one for the text) is one cue
+  cues.sort((x, y) => x.start - y.start || x.end - y.end)
+  const out = cues.filter((c, i) => !(i && cues[i - 1]!.start === c.start && cues[i - 1]!.end === c.end && cues[i - 1]!.text === c.text))
+  out.forEach((c, i) => (c.id = i + 1))
+  return { cues: out, skipped }
+}
+
 export function parseSubtitles(input: string): { cues: Cue[]; skipped: number } {
   const text = input.replace(/^\ufeff/, '').replace(/\r\n?/g, '\n')
+  if (/^\s*\[script info\]/i.test(text) || /^\[events\]\s*$/im.test(text)) return parseAss(text)
   const blocks = text.split(/\n[ \t]*\n+/)
   const cues: Cue[] = []
   let skipped = 0
