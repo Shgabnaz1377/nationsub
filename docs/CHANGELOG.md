@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+- **Fix timing** in the timing tools: the subtitle rules on the whole list in one press (no overlaps, a 2-frame gap, at most 7 s, long enough to read the longer of the two lines at the shown language's reading speed; the end moves into the silence after the cue, never into the next one). For opened `.srt`/`.vtt`/`.ass` files and hand edits; one Undo brings it back. Browser test on a file with an overlap and a 0.3 s cue.
+
 ## 1.9.0
 - **Editing tools** (`src/lib/editOps.ts`, en/it/fa): split a cue where the video is (text and translation cut at the nearest word), merge with the next, add an empty cue in the gap after the selected one, delete; **undo/redo** of every change to the list (buttons, and Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y outside text boxes; typing is one step per text box); **find and replace** in the language shown, with match case and whole words that also work for Persian. Hand-made cues get ids from 1,000,000 up, so they never collide with the cues a paused run adds when it continues.
 - **More downloads:** both languages in one `.srt`/`.vtt` (original line over its translation, each line with its own right-to-left marks), and plain text (`.txt`).

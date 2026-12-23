@@ -94,3 +94,28 @@ test('an .ass file opens without its style codes', async ({ page }) => {
   await expect(T(page, 'notice')).not.toContainText('encoding')
   expect(await texts(page)).toEqual(['Ciao, come stai?\nBene.'])
 })
+
+test('Fix timing: removes the overlap and makes a short cue long enough to read, and Undo brings it back', async ({ page }) => {
+  await page.goto('./')
+  const messy = [
+    '1', '00:00:01,000 --> 00:00:05,000', 'The first line runs into the next one.', '',
+    '2', '00:00:04,000 --> 00:00:04,300', 'Far too short to read on screen.', '',
+    '3', '00:00:20,000 --> 00:00:22,000', 'Fine.', '',
+  ].join('\n')
+  await T(page, 'open-subs').setInputFiles({ name: 'Messy.en.srt', mimeType: 'application/x-subrip', buffer: Buffer.from(messy, 'utf8') })
+  await expect(T(page, 'notice')).toContainText('3 subtitles opened')
+  const times = () => T(page, 'row').evaluateAll((rows) => rows.map((r) => [...r.querySelectorAll('.times input')].map((i) => Number((i as HTMLInputElement).value))))
+  await T(page, 'sync-tools').locator('summary').click()
+  await T(page, 'fix-timing').click()
+  await expect(T(page, 'sync-note')).toContainText('cues retimed')
+  const [a, b, c] = await times()
+  expect(a![1]).toBeLessThanOrEqual(b![0]! - 0.08) // a gap, no overlap
+  expect(b![1]! - b![0]!).toBeGreaterThanOrEqual(1) // at least 1 s
+  expect(b![1]! - b![0]!).toBeGreaterThanOrEqual(26 / 17 - 0.01) // 26 letters at 17 a second
+  expect(c).toEqual([20, 22]) // a fine cue is left alone
+  // once fixed, a second press changes nothing
+  await T(page, 'fix-timing').click()
+  await expect(T(page, 'sync-note')).toContainText('nothing changed')
+  await T(page, 'undo').click()
+  expect(await times()).toEqual([[1, 5], [4, 4.3], [20, 22]])
+})
