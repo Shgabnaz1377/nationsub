@@ -23,9 +23,19 @@ export const MODEL_HOSTS = modelHosts()
 
 export type Quality = 'fast' | 'better'
 
-/** Whisper base is good enough only for the languages it saw most of; everything else (and auto-detect) gets Better. */
-const FAST_IS_FINE = ['en', 'it', 'es', 'fr', 'de', 'pt', 'nl']
-/** Whisper base (Fast) is good enough only for these; elsewhere it is weak, and for Tajik, Pashto and Hindi it can even write the wrong alphabet (docs/eval/language-detection.md) */
+/**
+ * Fast (whisper-base) is the default only where it was measured to make at most about 1 word in 4 wrong on FLEURS read
+ * speech (docs/eval/accuracy.md): English 10%, Spanish 10%, Italian 18%, Portuguese 19%, Russian 21%, German 23%.
+ * French (37%) and Dutch (50%) do much better on Better; elsewhere Fast is weak, and for Tajik, Pashto and Hindi it
+ * even writes the wrong alphabet (docs/eval/language-detection.md). Auto-detect gets Better too.
+ */
+const FAST_IS_FINE = ['en', 'es', 'it', 'pt', 'ru', 'de']
+/**
+ * Languages whose transcript stayed very poor even on Better without WebGPU (whisper-small, FLEURS character error rate
+ * 63–113%): the page says so before the run, so nobody counts on usable subtitles there.
+ */
+const VERY_WEAK = ['bn', 'ps', 'tg']
+export const veryWeak = (spoken: string) => VERY_WEAK.includes(spoken)
 export const fastIsFine = (spoken: string) => FAST_IS_FINE.includes(spoken)
 export const defaultQuality = (spoken: string): Quality => (FAST_IS_FINE.includes(spoken) ? 'fast' : 'better')
 

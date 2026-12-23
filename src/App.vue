@@ -6,7 +6,7 @@ import Logo from './components/Logo.vue'
 import { t, uiLang, setUiLang, uiDir, UI_STRINGS } from './i18n'
 import { CORE_LANGUAGES, LANGUAGES, getLanguage, guessTextLanguage, isRtl } from './lib/languages'
 import { AudioDecodeError } from './lib/audio'
-import { bestTranslatorAvailable, defaultQuality, fastIsFine, needsNllb, translatorChoice, translatorPlan, whisperChoice, type AvoidList, type DeviceCaps, type Quality, type Translator } from './lib/config'
+import { bestTranslatorAvailable, defaultQuality, fastIsFine, veryWeak, needsNllb, translatorChoice, translatorPlan, whisperChoice, type AvoidList, type DeviceCaps, type Quality, type Translator } from './lib/config'
 import { detectCaps } from './lib/device'
 import { resolveOverlaps, type Cue } from './lib/segments'
 import { downloadName, parseSubtitles, toSrt, toVtt } from './lib/subtitles'
@@ -1116,11 +1116,12 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
           <label>{{ t('quality') }}
             <select v-model="quality" data-test="quality" @change="pickQuality">
               <option value="fast">{{ t('fast') }}</option>
-              <option value="better">{{ t('better') }}<template v-if="recommendBetter"> · {{ t('recommended') }}</template></option>
+              <option value="better">{{ t('better') }}<template v-if="recommendBetter"> · {{ spoken === 'fa' || spoken === 'auto' ? t('recommended') : t('recommendedLang', { l: getLanguage(spoken).native }) }}</template></option>
             </select>
           </label>
         </div>
         <small v-if="recommendBetter" class="hint" data-test="better-hint">{{ spoken === 'fa' || spoken === 'auto' ? t('betterHint') : t('betterHintLang', { l: getLanguage(spoken).native }) }}</small>
+        <small v-if="spoken !== 'auto' && veryWeak(spoken)" class="hint warn" data-test="weak-language">{{ t('weakLanguage', { l: getLanguage(spoken).native }) }}</small>
         <small v-if="quality === 'better' && choice.id.includes('large')" class="hint" data-test="large-hint">{{ t('betterLarge') }}</small>
         <details class="tips" :open="notesOpen" @toggle="notesOpen = ($event.target as HTMLDetailsElement).open">
           <summary class="hint">ℹ️ {{ t('tipsShort') }}</summary>
