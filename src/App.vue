@@ -808,7 +808,40 @@ function applySync() {
   syncPoints.value = []
 }
 /** [ = start of the selected cue at the video's time, ] = its end (not while typing in a field) */
+/** Alt+↑/↓: previous/next cue (selects it, jumps the video there, puts the cursor in its text); Alt+P: play/pause;
+ * Alt+R: play the selected cue again from its start. They work while typing, so a line can be fixed without the mouse. */
+function onEditorKey(e: KeyboardEvent): boolean {
+  if (!e.altKey || e.ctrlKey || e.metaKey || !inResult.value) return false
+  const list = listedCues.value.filter((c) => !c.pending)
+  const k = e.key.toLowerCase()
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    if (!list.length) return false
+    const i = list.findIndex((c) => c.id === selectedId.value)
+    const j = i < 0 ? 0 : Math.max(0, Math.min(list.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))
+    const c = list[j]!
+    selectedId.value = c.id
+    seek(c)
+    focusRow(c.id)
+    return true
+  }
+  if (e.code === 'KeyP' || k === 'p') {
+    const v = video.value
+    if (!v) return false
+    if (v.paused) void v.play().catch(() => undefined)
+    else v.pause()
+    return true
+  }
+  if (e.code === 'KeyR' || k === 'r') {
+    const c = selected.value
+    if (!c || !video.value) return false
+    seek(c)
+    void video.value.play().catch(() => undefined)
+    return true
+  }
+  return false
+}
 function onKey(e: KeyboardEvent) {
+  if (onEditorKey(e)) { e.preventDefault(); return }
   const el = e.target as HTMLElement | null
   if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return
   // Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z or Ctrl+Y: the list's own undo (inside a text box the browser's undo works on its text)
@@ -1355,6 +1388,7 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
               <button class="ghost" data-test="delete" :disabled="!selected" @click="editOp('delete')">🗑 {{ t('deleteCue') }}</button>
             </div>
             <p v-if="editNote" class="hint" role="status" data-test="edit-note">{{ editNote }}</p>
+            <p class="hint keys" data-test="edit-keys">{{ t('editKeys') }}</p>
             <details v-if="canEdit" class="sync card" data-test="find">
               <summary>{{ t('findTitle') }}</summary>
               <div class="sync-row">

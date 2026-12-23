@@ -194,3 +194,4 @@ footer { display: grid; justify-items: center; gap: 0; } .ver { color: var(--mut
 .burn .find-opts label:not(.check) { display: grid; gap: 4px; }
 .hint.warn { color: var(--warn, #9a5b00); }
 .unsure .other-lang { flex: 1 1 9rem; min-height: 44px; }
+@media (hover: none) { .keys { display: none; } }

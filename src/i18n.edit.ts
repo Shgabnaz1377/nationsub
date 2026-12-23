@@ -2,6 +2,7 @@
 export const editStrings: Record<'en' | 'it' | 'fa', Record<string, string>> = {
   en: {
     editTools: 'Editing tools',
+    editKeys: 'Keys: Alt+↑/↓ previous/next cue · Alt+P play/pause · Alt+R play the selected cue again · Ctrl+Z undo (outside a text box)',
     undo: 'Undo',
     redo: 'Redo',
     undoKey: 'Undo (Ctrl+Z outside a text box)',
@@ -73,6 +74,7 @@ export const editStrings: Record<'en' | 'it' | 'fa', Record<string, string>> = {
   },
   it: {
     editTools: 'Strumenti di modifica',
+    editKeys: 'Tasti: Alt+↑/↓ sottotitolo precedente/successivo · Alt+P play/pausa · Alt+R riascolta il sottotitolo selezionato · Ctrl+Z annulla (fuori da un campo di testo)',
     undo: 'Annulla',
     redo: 'Ripeti',
     undoKey: 'Annulla (Ctrl+Z fuori da un campo di testo)',
@@ -144,6 +146,7 @@ export const editStrings: Record<'en' | 'it' | 'fa', Record<string, string>> = {
   },
   fa: {
     editTools: 'ابزار ویرایش',
+    editKeys: 'کلیدها: Alt+↑/↓ زیرنویس قبلی/بعدی · Alt+P پخش/توقف · Alt+R پخش دوبارهٔ زیرنویس انتخاب‌شده · Ctrl+Z برگرداندن (بیرون از کادر متن)',
     undo: 'برگرداندن',
     redo: 'انجام دوباره',
     undoKey: 'برگرداندن (Ctrl+Z بیرون از کادر متن)',
