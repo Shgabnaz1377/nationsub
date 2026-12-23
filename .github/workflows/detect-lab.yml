@@ -1,6 +1,6 @@
 name: Language detection lab (manual)
 
-# v1.9 offers 24 languages, so auto-detect now chooses among all of them. Does it still pick Persian, and as surely?
+# v1.9 offers 29 languages, so auto-detect now chooses among all of them. Does it still pick Persian, and as surely?
 # Runs the app's own detection (src/lib/detect.ts) on real read speech from Google FLEURS (CC BY 4.0) with
 # whisper-base and whisper-small (the models of Fast and Better without WebGPU), with 3 and with all candidates.
 # Nothing is shipped from this lab; the report is in the job summary.
@@ -28,11 +28,11 @@ jobs:
           cache: npm
       - run: npm ci
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
-      - name: FLEURS test clips (fa, ar, ur, ps, tg, en, it, es, tr, ru)
+      - name: FLEURS test clips (fa, ar, ur, ps, tg, hi, en, it, es, tr, ru, zh, ja, ko)
         run: |
           N='${{ inputs.n || '15' }}'
           HF=https://huggingface.co/datasets/google/fleurs/resolve/main/data
-          for pair in fa:fa_ir ar:ar_eg ur:ur_pk ps:ps_af tg:tg_tj en:en_us it:it_it es:es_419 tr:tr_tr ru:ru_ru; do
+          for pair in fa:fa_ir ar:ar_eg ur:ur_pk ps:ps_af tg:tg_tj en:en_us it:it_it es:es_419 tr:tr_tr ru:ru_ru hi:hi_in zh:cmn_hans_cn ja:ja_jp ko:ko_kr; do
             code=${pair%%:*}; cfg=${pair#*:}
             mkdir -p "$RUNNER_TEMP/fleurs/$code" "$RUNNER_TEMP/tmp-$code"
             if curl -fsSL "$HF/$cfg/audio/test.tar.gz" | tar -xz -C "$RUNNER_TEMP/tmp-$code"; then
