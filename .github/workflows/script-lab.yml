@@ -1,0 +1,45 @@
+name: Script lab (manual)
+
+# The README tells Urdu, Tajik and Pashto speakers to set the language by hand. Does Whisper then write each one in
+# its own script (Urdu in Arabic script, not Hindi's Devanagari; Tajik in Cyrillic, not Persian's Arabic script)?
+# Transcribes real read speech from Google FLEURS (CC BY 4.0) with the language forced. The report is in the job summary.
+on:
+  workflow_dispatch:
+    inputs:
+      n:
+        description: 'Clips per language'
+        default: '5'
+  push:
+    branches: ['scriptlab/**']
+
+permissions:
+  contents: read
+
+jobs:
+  lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: FLEURS test clips (ur, tg, ps, fa, hi)
+        run: |
+          N='${{ inputs.n || '5' }}'
+          HF=https://huggingface.co/datasets/google/fleurs/resolve/main/data
+          for pair in ur:ur_pk tg:tg_tj ps:ps_af fa:fa_ir hi:hi_in; do
+            code=${pair%%:*}; cfg=${pair#*:}
+            mkdir -p "$RUNNER_TEMP/fleurs/$code" "$RUNNER_TEMP/tmp-$code"
+            if curl -fsSL "$HF/$cfg/audio/test.tar.gz" | tar -xz -C "$RUNNER_TEMP/tmp-$code"; then
+              find "$RUNNER_TEMP/tmp-$code" -name '*.wav' | sort | head -n "$N" | xargs -I{} mv {} "$RUNNER_TEMP/fleurs/$code/"
+            else
+              echo "::warning::FLEURS $cfg could not be downloaded"
+            fi
+            rm -rf "$RUNNER_TEMP/tmp-$code"
+          done
+      - run: node --experimental-strip-types --no-warnings scripts/lab/script-lab.ts "$RUNNER_TEMP/fleurs" --n '${{ inputs.n || '5' }}' --models 'onnx-community/whisper-base@q8,onnx-community/whisper-small@q8'
+      - run: cat "$RUNNER_TEMP/fleurs/script-report.md" >> "$GITHUB_STEP_SUMMARY"

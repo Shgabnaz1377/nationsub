@@ -54,6 +54,8 @@ describe('more languages (v1.9)', () => {
   it('script shares', () => {
     expect(scriptShare('Привет, как дела?', 'ru')).toBe(1)
     expect(scriptShare('سلام', 'en')).toBe(0)
+    expect(scriptShare('कुछ आड़ूमे आज़िस्टर', 'hi')).toBe(1) // vowel signs are marks, not letters: never above 1
+    expect(scriptShare('कुछ abc', 'hi')).toBeCloseTo(2 / 5)
     expect(scriptShare('...', 'fa')).toBe(1)
   })
   it('guesses the language of a subtitle file from its script and common words', () => {

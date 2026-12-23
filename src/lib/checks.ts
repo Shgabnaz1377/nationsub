@@ -19,6 +19,8 @@ export type CheckReason =
   | 'aiFixed'
   /** the translation is empty, or still in the spoken language */
   | 'noTranslation'
+  /** the original line is mostly not in its language's writing system (Whisper wrote Tajik or Pashto in Latin letters, Hindi in Urdu script…) */
+  | 'wrongScript'
 
 /**
  * Why this cue should be checked (empty = fine). `target` is the subtitle language when the cue is translated;
@@ -30,6 +32,8 @@ export function cueChecks(c: Cue, target: string | null, spoken?: string): Check
   for (const f of c.flags ?? []) out.add(f)
   const dur = Math.max(0.001, c.end - c.start)
   if (spoken && c.text.trim()) {
+    // a handful of letters (a name, "OK") says nothing about the script
+    if (isSupported(spoken) && (c.text.match(/\p{L}/gu)?.length ?? 0) >= 8 && scriptShare(c.text, spoken) < 0.5) out.add('wrongScript')
     if (dur < 1 - 1e-6) out.add('tooShort')
     else if (readingChars(c.text) / dur > maxCpsFor(spoken) + 1e-6) out.add('tooFast')
   }

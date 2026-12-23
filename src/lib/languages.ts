@@ -75,7 +75,11 @@ export function scriptShare(text: string, code: string): number {
   if (!letters) return 1
   const re = SCRIPT_RE[scriptOf(code)]
   if (!re) return 1
-  return (text.match(re)?.length ?? 0) / letters
+  // count only letters in the script's range: some ranges also hold vowel signs, which are marks, not letters
+  const one = new RegExp(re.source, re.flags.replace('g', ''))
+  let inScript = 0
+  for (const ch of text.match(/\p{L}/gu) ?? []) if (one.test(ch)) inScript++
+  return inScript / letters
 }
 
 export function getLanguage(code: string): Language {

@@ -41,4 +41,10 @@ describe('machine-made note in the downloads', () => {
     expect(cueChecks(cue({ start: 0, end: 0.4, text: '  ' }), null, 'en')).toEqual([]) // an empty new cue is not "too short"
     expect(cueChecks(cue({ start: 0, end: 1.2, text: '你好我们今天在家里看电影' }), null, 'zh')).toEqual(['tooFast']) // 12 characters at 9 a second
   })
+  it('flags an original line written in the wrong script for its language', () => {
+    expect(cueChecks(cue({ start: 0, end: 4, text: 'Unim koneate khovaroid ddede' }), null, 'tg')).toEqual(['wrongScript']) // Tajik in Latin letters
+    expect(cueChecks(cue({ start: 0, end: 4, text: 'Ин имконијат хубарои дидані' }), null, 'tg')).toEqual([])
+    expect(cueChecks(cue({ start: 0, end: 4, text: 'کچھ آلوں میں آسر کندر' }), null, 'hi')).toEqual(['wrongScript']) // Hindi in Urdu script
+    expect(cueChecks(cue({ start: 0, end: 4, text: 'سلام، OK' }), null, 'fa')).toEqual([]) // too few letters to judge
+  })
 })

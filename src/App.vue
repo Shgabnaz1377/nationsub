@@ -6,7 +6,7 @@ import Logo from './components/Logo.vue'
 import { t, uiLang, setUiLang, uiDir, UI_STRINGS } from './i18n'
 import { CORE_LANGUAGES, LANGUAGES, getLanguage, guessTextLanguage, isRtl } from './lib/languages'
 import { AudioDecodeError } from './lib/audio'
-import { bestTranslatorAvailable, defaultQuality, needsNllb, translatorChoice, translatorPlan, whisperChoice, type AvoidList, type DeviceCaps, type Quality, type Translator } from './lib/config'
+import { bestTranslatorAvailable, defaultQuality, fastIsFine, needsNllb, translatorChoice, translatorPlan, whisperChoice, type AvoidList, type DeviceCaps, type Quality, type Translator } from './lib/config'
 import { detectCaps } from './lib/device'
 import { resolveOverlaps, type Cue } from './lib/segments'
 import { downloadName, parseSubtitles, toSrt, toVtt } from './lib/subtitles'
@@ -45,7 +45,7 @@ const quality = ref<Quality>(defaultQuality('auto'))
 let qualityPicked = false
 const pickQuality = () => { qualityPicked = true }
 watch(spoken, (s) => { if (!qualityPicked) quality.value = defaultQuality(s) })
-const recommendBetter = computed(() => spoken.value === 'fa' || spoken.value === 'auto')
+const recommendBetter = computed(() => spoken.value === 'auto' || !fastIsFine(spoken.value))
 const error = ref('')
 const notice = ref('')
 const device = ref<'webgpu' | 'wasm' | ''>('')
@@ -1120,7 +1120,7 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
             </select>
           </label>
         </div>
-        <small v-if="recommendBetter" class="hint" data-test="better-hint">{{ t('betterHint') }}</small>
+        <small v-if="recommendBetter" class="hint" data-test="better-hint">{{ spoken === 'fa' || spoken === 'auto' ? t('betterHint') : t('betterHintLang', { l: getLanguage(spoken).native }) }}</small>
         <small v-if="quality === 'better' && choice.id.includes('large')" class="hint" data-test="large-hint">{{ t('betterLarge') }}</small>
         <details class="tips" :open="notesOpen" @toggle="notesOpen = ($event.target as HTMLDetailsElement).open">
           <summary class="hint">ℹ️ {{ t('tipsShort') }}</summary>
