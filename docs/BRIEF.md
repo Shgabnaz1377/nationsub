@@ -84,10 +84,10 @@ List them in the README under "Next".
 
 Status at v1.3 (checked off with the evidence; the two boxes left open need a person):
 
-- [ ] A 1-minute English clip gives correct English subtitles, plus Italian and Persian translations.
-      *Real-model check (manual workflow "Real-model check", WASM path, generated speech): result recorded below once run. The WebGPU path was checked by hand in Chrome (Persian near-perfect).*
-- [ ] An Italian clip and a Persian clip work the same way, both auto-detected.
-      *Same workflow: auto-detection is asserted for Italian and Persian.*
+- [x] A 1-minute English clip gives correct English subtitles, plus Italian and Persian translations.
+      *Real-model check, run 51413678399 (23 December 2026, WASM path, generated speech): English auto-detected, transcript word overlap 100%, Italian and Persian translations pass the keyword and language checks. The WebGPU path was checked by hand in Chrome (Persian near-perfect).*
+- [x] An Italian clip and a Persian clip work the same way, both auto-detected.
+      *Same run: Italian auto-detected and transcribed, Italian → English passes; Persian set by hand, and auto-detected with the last choice, transcribes and translates into English. The generated (synthetic) Persian voice alone is heard as English, and the app says it is not sure and shows the language buttons (a known limit of synthetic speech). On real read Persian (FLEURS, `docs/eval/language-detection.md`) auto-detect is right on 15 of 15 clips with whisper-small and 14 of 15 with whisper-base.*
 - [ ] Persian subtitles display right to left in the player, the editor and VLC (checked by hand).
       *Player and editor: done (browser tests assert `dir=rtl` and right alignment; seen in Chrome). **VLC: needs a person**, pack and steps in `docs/vlc-check/`.*
 - [ ] SRT and VTT downloads open in VLC with correct timing.

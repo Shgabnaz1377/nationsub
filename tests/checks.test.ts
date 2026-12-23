@@ -34,4 +34,11 @@ describe('machine-made note in the downloads', () => {
   it('a note can never end the NOTE block early or start a cue', () => {
     expect(toVtt([], false, 'a\n\nb --> c')).toBe('WEBVTT\n\nNOTE a b - c\n\n')
   })
+  it('checks the timing of the original lines as they are now, when their language is given', () => {
+    expect(cueChecks(cue({ start: 0, end: 0.4, text: 'Hi' }), null, 'en')).toEqual(['tooShort'])
+    expect(cueChecks(cue({ start: 0, end: 1, text: 'This is far too much text for one second' }), null, 'en')).toEqual(['tooFast'])
+    expect(cueChecks(cue({ start: 0, end: 3, text: 'Fine to read.' }), null, 'en')).toEqual([])
+    expect(cueChecks(cue({ start: 0, end: 0.4, text: '  ' }), null, 'en')).toEqual([]) // an empty new cue is not "too short"
+    expect(cueChecks(cue({ start: 0, end: 1.2, text: '你好我们今天在家里看电影' }), null, 'zh')).toEqual(['tooFast']) // 12 characters at 9 a second
+  })
 })

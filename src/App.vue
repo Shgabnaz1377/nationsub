@@ -20,6 +20,7 @@ import { HOP_S, windowCount } from './lib/windows'
 import { applyMap, scaleOf, shiftCues, syncLine, type SyncPoint } from './lib/sync'
 import { decodeText } from './lib/decode'
 import { cueChecks } from './lib/checks'
+import { maxCpsFor, readingChars, retimeCues } from './lib/timing'
 import { VAD_MODEL } from './lib/vad'
 import { MIRROR_MODELS } from './lib/mirror'
 import { resolveRange } from './lib/range'
@@ -99,7 +100,7 @@ function setRowText(c: Cue, v: string) {
 }
 const translationPending = (c: Cue) => showingTranslated.value && c.translation === undefined
 // ---- cues to check (src/lib/checks.ts): flagged rows, and a filter that shows only them ----
-const checksOf = (c: Cue) => (c.pending ? [] : cueChecks(c, hasTranslation.value ? target.value : null))
+const checksOf = (c: Cue) => (c.pending ? [] : cueChecks(c, hasTranslation.value ? target.value : null, spokenResult.value || undefined))
 const toCheck = computed(() => tracks.original.filter((c) => checksOf(c).length).length)
 const onlyCheck = ref(false)
 const listedCues = computed(() => (onlyCheck.value ? tracks.original.filter((c) => checksOf(c).length) : cues.value))
@@ -792,6 +793,25 @@ function pick(c: Cue) {
   seek(c)
   if (!c.pending) selectedId.value = c.id
 }
+/**
+ * Subtitle rules on the whole list (for opened files and hand edits): no overlaps, a small gap between cues,
+ * at most 7 s, and long enough to read the longer of the two lines at the reading speed of the language shown
+ * (the end moves into the silence after the cue, never into the next one). Undoable.
+ */
+function fixTiming() {
+  const list = committed.value
+  if (!list.length) return
+  const lang = viewLang.value
+  const probe = list.map((c) => ({ ...c, text: readingChars(c.translation ?? '') > readingChars(c.text) ? c.translation! : c.text }))
+  const { cues: timed } = retimeCues(probe, null, { maxCps: maxCpsFor(lang) })
+  const byId = new Map(timed.map((c) => [c.id, c]))
+  const changed = list.filter((c) => { const n = byId.get(c.id)!; return Math.abs(n.start - c.start) > 0.0005 || Math.abs(n.end - c.end) > 0.0005 }).length
+  if (!changed) { syncNote.value = t('fixTimingNone'); return }
+  remember()
+  for (const c of list) { const n = byId.get(c.id)!; c.start = n.start; c.end = n.end }
+  list.sort((a, b) => a.start - b.start)
+  syncNote.value = t('fixTimingDone', { n: changed })
+}
 function shift(fromSelected: boolean) {
   if (!Number.isFinite(shiftMs.value) || !shiftMs.value) return
   if (fromSelected && !selected.value) return
@@ -1437,6 +1457,10 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
                 <button class="ghost" data-test="shift-all" @click="shift(false)">{{ t('syncShiftAll') }}</button>
                 <button class="ghost" data-test="shift-from" :disabled="!selected" @click="shift(true)">{{ t('syncShiftFrom') }}</button>
               </div>
+              <div class="sync-row">
+                <button class="ghost" data-test="fix-timing" @click="fixTiming">{{ t('fixTiming') }}</button>
+              </div>
+              <p class="hint">{{ t('fixTimingHelp') }}</p>
               <p class="hint"><strong>{{ t('syncTwoTitle') }}</strong> {{ t('syncTwoHelp') }}</p>
               <div class="sync-row">
                 <button class="ghost" data-test="sync-mark" :disabled="!selected" @click="markSync">{{ t('syncMark', { t: formatClock(currentTime) }) }}</button>
