@@ -4,19 +4,19 @@ import '@fontsource/vazirmatn/400.css'
 import '@fontsource/vazirmatn/700.css'
 import Logo from './components/Logo.vue'
 import { t, uiLang, setUiLang, uiDir, UI_STRINGS } from './i18n'
-import { LANGUAGES, getLanguage, isRtl } from './lib/languages'
+import { LANGUAGES, getLanguage, guessTextLanguage, isRtl } from './lib/languages'
 import { AudioDecodeError } from './lib/audio'
 import { bestTranslatorAvailable, defaultQuality, needsNllb, translatorChoice, translatorPlan, whisperChoice, type AvoidList, type DeviceCaps, type Quality, type Translator } from './lib/config'
 import { detectCaps } from './lib/device'
 import { resolveOverlaps, type Cue } from './lib/segments'
-import { downloadName, toSrt, toVtt } from './lib/subtitles'
+import { downloadName, parseSubtitles, toSrt, toVtt } from './lib/subtitles'
 import { addCueAfter, bilingualCues, countMatches, deleteCue, EditHistory, mergeWithNext, replaceAll, splitCue, toPlainText, type FindOptions } from './lib/editOps'
 import { createEngine } from './lib/engine'
 import { formatClock, formatDuration, guessSeconds } from './lib/estimate'
 import { SubtitleJob, type Progress, type Tracks } from './lib/job'
 import { openAudioSource } from './lib/source'
 import { resumeKey, resumeStore, type ResumeRecord } from './lib/resumeStore'
-import { HOP_S } from './lib/windows'
+import { HOP_S, windowCount } from './lib/windows'
 import { applyMap, scaleOf, shiftCues, syncLine, type SyncPoint } from './lib/sync'
 import { cueChecks } from './lib/checks'
 import { VAD_MODEL } from './lib/vad'
@@ -308,6 +308,7 @@ async function setFile(f: File | undefined | null) {
   videoUrl.value = URL.createObjectURL(f)
   error.value = ''; notice.value = ''
   resetResult()
+  imported.value = false; subsFile.value = null
   phase.value = 'idle'
   probe.value = null
   try {
@@ -321,8 +322,130 @@ function resetResult() {
   tracks.original = []; tracks.tailOriginal = []
   progress.value = { done: 0, total: null, eta: null, speed: null }
 }
-function onPick(e: Event) { void setFile((e.target as HTMLInputElement).files?.[0]) }
-function onDrop(e: DragEvent) { e.preventDefault(); void setFile(e.dataTransfer?.files?.[0]) }
+const SUBS_RE = /\.(srt|vtt)$/i
+function onPick(e: Event) { void openAny((e.target as HTMLInputElement).files?.[0]) }
+function onDrop(e: DragEvent) { e.preventDefault(); void openAny(e.dataTransfer?.files?.[0]) }
+/** a subtitle file dropped on the video box is opened as subtitles */
+function openAny(f: File | undefined | null) { return f && SUBS_RE.test(f.name) ? importSubs(f) : setFile(f) }
+
+// ---- an existing subtitle file (.srt / .vtt): fix it, re-time it or translate it, without running Whisper ----
+const subsFile = ref<File | null>(null)
+const imported = ref(false)
+/** earlier edits of this file were found and opened: offer the file as it is instead */
+const importRestored = ref(false)
+let importParsed: { cues: Cue[]; lang: string } | null = null
+/** the save key of an opened file: its name and its exact content (FNV-1a), so a changed file starts afresh */
+let importKeyNow = ''
+function importKeyOf(name: string, text: string) {
+  let h = 0x811c9dc5
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193) >>> 0
+  return `import:${name}:${text.length}:${h.toString(16)}`
+}
+async function importSubs(f: File | undefined | null) {
+  if (!f) return
+  error.value = ''; notice.value = ''
+  let text: string
+  try { text = await f.text() } catch (e) { fail(e); return }
+  const { cues: parsed, skipped } = parseSubtitles(text)
+  if (!parsed.length) { error.value = t('importNone', { f: f.name }); return }
+  const guess = spoken.value !== 'auto' ? spoken.value : (guessTextLanguage(parsed.map((c) => c.text)) ?? lastSpoken() ?? 'en')
+  subsFile.value = f
+  importParsed = { cues: parsed, lang: guess }
+  importKeyNow = importKeyOf(f.name, text)
+  const rec = await resumeStore.get(importKeyNow).catch(() => null)
+  const restored = !!rec?.original.length
+  openImported(restored ? rec!.original : parsed, restored ? rec!.spoken : guess)
+  importRestored.value = restored
+  notice.value = restored
+    ? t('importRestored', { f: f.name })
+    : t('importDone', { n: parsed.length, l: getLanguage(guess).native }) + (skipped ? ' ' + t('importSkipped', { n: skipped }) : '')
+}
+function openImported(list: Cue[], lang: string, keepHistory = false) {
+  const f = subsFile.value
+  if (!f) return
+  resetResult()
+  if (!keepHistory) { history.clear(); historyTick.value++ }
+  selectedId.value = null
+  imported.value = true
+  spokenResult.value = lang
+  if (target.value === lang) target.value = lang === 'en' ? (LANGUAGES.find((l) => l.code !== 'en' && l.code === uiLang.value)?.code ?? LANGUAGES.find((l) => l.code !== 'en')!.code) : 'en'
+  const duration = Math.max(1, ...list.map((c) => c.end))
+  const key = importKeyNow
+  const rec: ResumeRecord = {
+    key, savedAt: Date.now(), nextWindow: windowCount(duration), windowCount: windowCount(duration), duration, spoken: lang,
+    original: list, translated: null, asmOriginal: { pending: [], nextId: Math.max(0, ...list.map((c) => c.id)) + 1 }, asmTranslated: null, complete: true, range: null,
+  }
+  job = new SubtitleJob({
+    file: f, target: target.value, spoken: lang, quality: 'fast', translator: 'standard', translatorPlan: transPlanAlone.value, translatorPlanAlone: transPlanAlone.value,
+    engine, tracks, resume: rec, keyOverride: key, names: names.value, onProgress: () => undefined, onEvent,
+  })
+  view.value = list.some((c) => c.translation !== undefined) ? 'translated' : 'original'
+  phase.value = 'done'
+  void job.persist()
+}
+/** the file as it is, without the earlier edits (Undo brings the edits back) */
+function importFresh() {
+  if (!importParsed) return
+  remember()
+  openImported(importParsed.cues.map((c) => ({ ...c })), importParsed.lang, true)
+  importRestored.value = false
+  notice.value = t('importFreshDone')
+}
+function setImportLang(code: string) {
+  spokenResult.value = code
+  if (job) job.spoken = code
+  void job?.persist()
+}
+/** the subtitle language changed: translations into the old one would be mislabeled, so they are removed (Undo brings them back) */
+watch(target, (to, from) => {
+  if (!imported.value || phase.value !== 'done' || !hasTranslation.value || to === from) return
+  remember()
+  for (const c of tracks.original) delete c.translation
+  view.value = 'original'
+  notice.value = t('importTargetChanged', { l: getLanguage(from).native })
+})
+/** a video for opened subtitles, to watch them on it (the subtitles stay as they are) */
+function attachVideo(e: Event) {
+  const f = (e.target as HTMLInputElement).files?.[0]
+  if (!f) return
+  if (videoUrl.value) URL.revokeObjectURL(videoUrl.value)
+  videoUrl.value = URL.createObjectURL(f)
+}
+// on-device translation of the lines that exist
+const localRunning = ref(false)
+const localStatus = ref('')
+const localOnlyMissing = ref(true)
+const canTranslateHere = computed(() => imported.value && phase.value === 'done' && !!tracks.original.length && spokenResult.value !== target.value)
+const localMissing = computed(() => tracks.original.filter((c) => c.text.trim() && c.translation === undefined).length)
+const localTranslator = computed(() => transPlanAlone.value[0]!)
+const localDownloaded = computed(() => { try { return localStorage.getItem(confirmedKey(localTranslator.value.id)) === '1' } catch { return false } })
+async function translateHere() {
+  if (!job || localRunning.value) return
+  error.value = ''; notice.value = ''
+  localRunning.value = true
+  localStatus.value = ''
+  job.retarget(target.value)
+  job.spoken = spokenResult.value
+  Object.keys(files).forEach((k) => delete files[k])
+  void acquireWakeLock()
+  acquireWebLock()
+  try {
+    const only = localOnlyMissing.value && localMissing.value > 0
+    const out = await job.translateExisting(only, (a, b) => { localStatus.value = t('translatingLines', { a, b }) })
+    if (out === 'done') {
+      try { localStorage.setItem(confirmedKey(localTranslator.value.id), '1') } catch { /* ignore */ }
+      notice.value = t('importTranslated', { n: tracks.original.filter((c) => c.translation).length, l: getLanguage(target.value).native })
+    } else notice.value = t('cancelled')
+    if (hasTranslation.value) view.value = 'translated'
+  } catch (e) {
+    fail(e)
+  } finally {
+    localRunning.value = false
+    localStatus.value = ''
+    releaseWakeLock()
+  }
+}
+function stopHere() { job?.cancel() }
 
 function fail(e: unknown) {
   if (e instanceof AudioDecodeError) {
@@ -391,7 +514,7 @@ function onVisible() {
   if (!wakeLock) void acquireWakeLock()
 }
 function beforeUnload(e: BeforeUnloadEvent) {
-  if (phase.value !== 'running' && !againRunning.value) return
+  if (phase.value !== 'running' && !againRunning.value && !localRunning.value) return
   e.preventDefault()
   e.returnValue = ''
 }
@@ -504,7 +627,7 @@ const againOpen = ref(false)
 const againRunning = ref(false)
 const againOnlyMissing = ref(true)
 const againStatus = ref('')
-const canAiAgain = computed(() => (phase.value === 'done' || phase.value === 'paused') && !!tracks.original.length && spokenResult.value !== target.value)
+const canAiAgain = computed(() => (phase.value === 'done' || phase.value === 'paused') && !!tracks.original.length && spokenResult.value !== target.value && !localRunning.value)
 const againMissing = computed(() => tracks.original.filter((c) => c.text.trim() && !c.translation).length)
 const againLines = computed(() => tracks.original.filter((c) => c.text.trim() && (!againOnlyMissing.value || !c.translation)))
 const againEstimate = computed(() => {
@@ -648,7 +771,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 
 // ---- editing the list by hand (src/lib/editOps.ts): split, merge, add, delete, find and replace, undo ----
 /** structure may change only while nothing writes to the list: not during a run or an AI pass */
-const canEdit = computed(() => (phase.value === 'done' || phase.value === 'paused') && !againRunning.value)
+const canEdit = computed(() => (phase.value === 'done' || phase.value === 'paused') && !againRunning.value && !localRunning.value)
 const history = new EditHistory(200)
 const historyTick = ref(0) // makes canUndo/canRedo reactive
 const canUndo = computed(() => (historyTick.value, history.canUndo))
@@ -749,20 +872,27 @@ function download(name: string, body: string) {
   a.click()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
-const machineNote = (translated: boolean) => (markMachine.value ? `Machine-generated by NationSub v${appVersion} (speech recognition${translated ? ' and machine translation' : ''}), not reviewed by a person.` : '')
+const machineNote = (translated: boolean) => {
+  if (!markMachine.value) return ''
+  // an opened subtitle file was made by someone else: only a machine translation is NationSub's
+  if (imported.value) return translated ? `Machine-translated by NationSub v${appVersion}, not reviewed by a person.` : ''
+  return `Machine-generated by NationSub v${appVersion} (speech recognition${translated ? ' and machine translation' : ''}), not reviewed by a person.`
+}
+/** "Film.fa.srt" opened → downloads named "Film.en.srt", not "Film.fa.en.srt" */
+const baseName = computed(() => file.value?.name ?? (subsFile.value ? subsFile.value.name.replace(/\.(srt|vtt)$/i, '').replace(/\.[a-z]{2,3}(?:[-_][a-z]{2,4})?$/i, '') + '.x' : 'subtitles'))
 function save(ext: 'srt' | 'vtt') {
   const note = machineNote(showingTranslated.value)
   const body = ext === 'srt' ? toSrt(shownCues.value, viewRtl.value) : toVtt(shownCues.value, viewRtl.value, note)
-  download(downloadName(file.value?.name ?? 'subtitles', viewLang.value, ext), body)
+  download(downloadName(baseName.value, viewLang.value, ext), body)
 }
 /** both languages in each cue: the original on top, the translation under it */
 function saveBoth(ext: 'srt' | 'vtt') {
   const both = bilingualCues(cues.value.filter((c) => !c.pending))
   const body = ext === 'srt' ? toSrt(both, 'auto') : toVtt(both, 'auto', machineNote(true))
-  download(downloadName(file.value?.name ?? 'subtitles', `${spokenResult.value}-${target.value}`, ext), body)
+  download(downloadName(baseName.value, `${spokenResult.value}-${target.value}`, ext), body)
 }
 function saveText() {
-  download(downloadName(file.value?.name ?? 'subtitles', viewLang.value, 'txt'), toPlainText(shownCues.value))
+  download(downloadName(baseName.value, viewLang.value, 'txt'), toPlainText(shownCues.value))
 }
 
 async function clearModels() {
@@ -828,6 +958,11 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
           <strong>{{ file ? file.name : t('drop') }}</strong>
           <small v-if="probe?.duration" data-test="duration">{{ formatClock(probe.duration) }}</small>
           <small>{{ t('dropHint') }}</small>
+        </label>
+        <label class="open-subs" data-test="open-subs-label">
+          <input type="file" accept=".srt,.vtt,text/vtt,application/x-subrip" data-test="open-subs" @change="importSubs(($event.target as HTMLInputElement).files?.[0])" />
+          <span>📄 {{ t('importOpen') }}</span>
+          <small class="hint">{{ t('importOpenHint') }}</small>
         </label>
 
         <div class="controls">
@@ -1010,7 +1145,7 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
             </div>
           </section>
 
-          <div v-if="inResult" class="player">
+          <div v-if="inResult && videoUrl" class="player">
             <video ref="video" :src="videoUrl" controls playsinline data-test="video" @timeupdate="onTime">
               <track :key="vttUrl" kind="subtitles" :src="vttUrl" :srclang="viewLang" :label="getLanguage(viewLang).native" default />
             </video>
@@ -1037,6 +1172,45 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
             <small v-if="hasBoth" class="hint">{{ t('downloadBothHint') }}</small>
           </details>
           <p v-if="phase !== 'done'" class="hint">{{ t('partialNote') }}</p>
+          <section v-if="imported && inResult" class="card import-panel" data-test="import-panel">
+            <p class="hint"><strong>📄 {{ subsFile?.name }}</strong></p>
+            <div class="controls">
+              <label>{{ t('importLang') }}
+                <select :value="spokenResult" :disabled="localRunning" data-test="import-lang" @change="setImportLang(($event.target as HTMLSelectElement).value)">
+                  <option v-for="l in LANGUAGES" :key="l.code" :value="l.code">{{ l.native }}</option>
+                </select>
+              </label>
+              <label>{{ t('importTarget') }}
+                <select v-model="target" :disabled="localRunning || againRunning" data-test="import-target">
+                  <option v-for="l in LANGUAGES" :key="l.code" :value="l.code">{{ l.native }}</option>
+                </select>
+              </label>
+            </div>
+            <template v-if="canTranslateHere || localRunning">
+              <p class="hint" data-test="translate-here-note">{{ t(localDownloaded ? 'importTranslateReady' : 'importTranslateDownload', { m: localTranslator.id, mb: localTranslator.approxMB }) }}</p>
+              <template v-if="hasTranslation && localMissing">
+                <label class="check"><input v-model="localOnlyMissing" type="radio" :value="true" :disabled="localRunning" data-test="translate-here-missing" /><span>{{ t('aiAgainMissing', { n: localMissing }) }}</span></label>
+                <label class="check"><input v-model="localOnlyMissing" type="radio" :value="false" :disabled="localRunning" data-test="translate-here-all" /><span>{{ t('aiAgainAll', { n: tracks.original.filter((c) => c.text.trim()).length }) }}</span></label>
+              </template>
+              <div class="actions">
+                <button v-if="!localRunning" class="primary" data-test="translate-here" @click="translateHere">{{ t(hasTranslation && !localMissing ? 'importTranslateAgain' : 'importTranslate', { l: getLanguage(target).native }) }}</button>
+                <button v-else class="ghost" data-test="translate-here-stop" @click="stopHere">{{ t('cancel') }}</button>
+              </div>
+              <p v-if="localStatus" class="hint" role="status" data-test="translate-here-status">{{ localStatus }}</p>
+              <div v-if="localRunning && shownFiles.length">
+                <div v-for="[name, f] in shownFiles" :key="name" class="file">
+                  <span>{{ t('file', { f: String(name).split('/').pop() ?? '', a: mb(f.loaded), b: mb(f.total) }) }}</span>
+                  <progress :value="f.loaded" :max="f.total || 1" />
+                </div>
+              </div>
+              <progress v-if="localRunning && !localStatus" />
+            </template>
+            <button v-if="importRestored" class="ghost wide" data-test="import-fresh" @click="importFresh">{{ t('importFresh') }}</button>
+            <label v-if="!videoUrl" class="open-subs" data-test="import-video-label">
+              <input type="file" accept="video/*,audio/*,.mkv" data-test="import-video" @change="attachVideo" />
+              <span>🎬 {{ t('importAddVideo') }}</span>
+            </label>
+          </section>
           <div v-if="canAiAgain" class="again" data-test="ai-again-box">
             <button class="ghost wide" data-test="ai-again" :disabled="againRunning" @click="openAgain">🤖 {{ t('aiAgain') }}<template v-if="againMissing"> · {{ t('aiAgainMissingShort', { n: againMissing }) }}</template></button>
             <div v-if="againOpen || againRunning" class="card again-panel" data-test="ai-again-panel">

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { LANGUAGES, getLanguage, isRtl, matchBrowserLanguage, toNllb, toWhisper } from '../src/lib/languages'
+import { LANGUAGES, getLanguage, guessTextLanguage, isRtl, matchBrowserLanguage, toNllb, toWhisper } from '../src/lib/languages'
 
 describe('language codes', () => {
   it('maps to NLLB codes', () => {
@@ -24,5 +24,17 @@ describe('language codes', () => {
     expect(matchBrowserLanguage('en-GB')).toBe('en')
     expect(matchBrowserLanguage('de-DE')).toBeNull()
     expect(matchBrowserLanguage(undefined)).toBeNull()
+  })
+})
+
+describe('guessTextLanguage', () => {
+  it('tells the three languages apart from subtitle text', () => {
+    expect(guessTextLanguage(['سلام، حالت چطوره؟', 'خیلی ممنون، خوبم. تو چطوری؟'])).toBe('fa')
+    expect(guessTextLanguage(['What are you doing here?', 'I told you that this is not my car.'])).toBe('en')
+    expect(guessTextLanguage(['Che cosa fai qui?', 'Ti ho detto che non è la mia macchina.'])).toBe('it')
+  })
+  it('says nothing when there is too little to go on', () => {
+    expect(guessTextLanguage(['OK', '...'])).toBeNull()
+    expect(guessTextLanguage(['Xyzzy plugh frobozz quux wibble wobble'])).toBeNull()
   })
 })
