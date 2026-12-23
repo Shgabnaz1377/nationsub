@@ -1,6 +1,6 @@
 # NationSub
 
-Subtitles for any video, in the language you want. Made first for **English, Italian and Persian (Farsi)** (also the interface languages); since v1.9 also Arabic, Armenian, Azerbaijani, Bengali, Dutch, French, German, Greek, Hebrew, Hindi, Indonesian, Korean, Pashto, Polish, Portuguese, Romanian, Russian, Spanish, Swedish, Tajik, Turkish, Ukrainian, Urdu and Vietnamese, both as the spoken language and as the subtitle language.
+Subtitles for any video, in the language you want. Made first for **English, Italian and Persian (Farsi)** (also the interface languages); since v1.9 also Arabic, Armenian, Azerbaijani, Bengali, Chinese, Dutch, French, German, Greek, Hebrew, Hindi, Indonesian, Japanese, Korean, Pashto, Polish, Portuguese, Romanian, Russian, Spanish, Swedish, Tajik, Turkish, Ukrainian, Urdu and Vietnamese, both as the spoken language and as the subtitle language.
 
 Live: https://shgabnaz1377.github.io/nationsub/
 
@@ -37,7 +37,7 @@ When a run is finished (or stopped), the list has editing tools. Select a cue by
 
 ## Languages
 
-27 languages can be spoken in the film and chosen for the subtitles: English, Italiano, فارسی first, then Arabic, Armenian, Azerbaijani, Bengali, Dutch, French, German, Greek, Hebrew, Hindi, Indonesian, Korean, Pashto, Polish, Portuguese, Romanian, Russian, Spanish, Swedish, Tajik, Turkish, Ukrainian, Urdu, Vietnamese. All of them are languages that Whisper, NLLB-200 and TranslateGemma know (checked against TranslateGemma's own chat template). Auto-detect chooses among all of them. *Fast* is the default only for English, Italian, Spanish, French, German, Portuguese and Dutch, where Whisper base is good; every other language starts on *Better*. The Persian-specific help (glossary, idioms, colloquial rewriting, the AI's Persian notes) is used only for Persian; right-to-left marks go on Persian, Arabic, Urdu, Pashto and Hebrew lines. "Not translated" in *Cues to check* now means the line is mostly not in the subtitle language's writing system (any script, not only Persian). The interface itself stays in English, Italian and Persian.
+29 languages can be spoken in the film and chosen for the subtitles: English, Italiano, فارسی first, then Arabic, Armenian, Azerbaijani, Bengali, Chinese (Simplified), Dutch, French, German, Greek, Hebrew, Hindi, Indonesian, Japanese, Korean, Pashto, Polish, Portuguese, Romanian, Russian, Spanish, Swedish, Tajik, Turkish, Ukrainian, Urdu, Vietnamese. All of them are languages that Whisper, NLLB-200 and TranslateGemma know (checked against TranslateGemma's own chat template). Auto-detect chooses among all of them. *Fast* is the default only for English, Italian, Spanish, French, German, Portuguese and Dutch, where Whisper base is good; every other language starts on *Better*. The Persian-specific help (glossary, idioms, colloquial rewriting, the AI's Persian notes) is used only for Persian; right-to-left marks go on Persian, Arabic, Urdu, Pashto and Hebrew lines. "Not translated" in *Cues to check* now means the line is mostly not in the subtitle language's writing system (any script, not only Persian). Chinese and Japanese are written without spaces, so lines are wrapped, cues split and translations cut between characters (`src/lib/units.ts`), at about 16 characters a line instead of 42, with the reading speeds of the Netflix style guides (9 characters/s for Chinese, 4 for Japanese). The interface itself stays in English, Italian and Persian.
 
 ## Works offline after the first visit
 
@@ -210,6 +210,6 @@ CI runs lint, typecheck, Vitest, build and the Playwright tests (worker mocked, 
 
 ## Next
 
-Not yet: YouTube links, accounts, any server. Chinese and Japanese (subtitle lines there are cut by characters, not at spaces, which the cue builder does not do yet). Languages live in `src/lib/languages.ts`.
+Not yet: YouTube links, accounts, any server. Languages live in `src/lib/languages.ts`.
 
 Made by [Shabnaz Ghaffari](https://www.shabnazghaffari.com/projects).

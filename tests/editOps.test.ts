@@ -6,6 +6,10 @@ import type { Cue } from '../src/lib/segments'
 const cue = (id: number, start: number, end: number, text: string, translation?: string): Cue => ({ id, start, end, text, ...(translation !== undefined ? { translation } : {}) })
 
 describe('splitText', () => {
+  it('Chinese/Japanese: cut between characters, no space added', () => {
+    expect(splitText('你好我很好', 0.4)).toEqual(['你好', '我很好'])
+    expect(mergeWithNext([cue(1, 0, 1, '你好'), cue(2, 1, 2, '我很好')], 1)![0]!.text).toBe('你好我很好')
+  })
   it('cuts at the word nearest the share, ignoring the line break', () => {
     expect(splitText('one two three four', 0.5)).toEqual(['one two', 'three four'])
     expect(splitText('one two\nthree four', 0.25)).toEqual(['one', 'two three four'])
@@ -44,7 +48,7 @@ describe('splitCue', () => {
 describe('mergeWithNext', () => {
   it('joins text, translation and time', () => {
     const out = mergeWithNext([cue(1, 0, 1, 'a', 'A'), cue(2, 1.5, 3, 'b\nc', 'B'), cue(3, 4, 5, 'd')], 1)!
-    expect(out).toEqual([cue(1, 0, 3, 'a b\nc', 'A B'), cue(3, 4, 5, 'd')])
+    expect(out).toEqual([cue(1, 0, 3, 'a b c', 'A B'), cue(3, 4, 5, 'd')])
   })
   it('keeps a missing translation from turning into "undefined"', () => {
     const out = mergeWithNext([cue(1, 0, 1, 'a'), cue(2, 1, 2, 'b', 'B')], 1)!

@@ -1,3 +1,4 @@
+import { isCjkText, joinPair, joinUnits, units } from './units'
 /**
  * Turn raw Whisper chunks into readable subtitle cues:
  * at most 2 lines, about 42 characters per line, 1 to 7 seconds each, no overlaps.
@@ -44,20 +45,30 @@ export const DEFAULT_SEGMENT_OPTIONS: SegmentOptions = {
 
 const EPS = 0.001
 
-/** Greedy word wrap into at most `maxLines` lines; balanced when it fits in two. */
+/** Chinese and Japanese lines hold about 16 characters where spaced scripts hold 42 (Netflix-style limits). */
+export const CJK_LINE_SHARE = 16 / 42
+/** the line length limit for this text */
+export const lineLimitFor = (text: string, maxLineChars: number) => (isCjkText(text) ? Math.round(maxLineChars * CJK_LINE_SHARE) : maxLineChars)
+
+/**
+ * Greedy wrap into at most `maxLines` lines; balanced when it fits in two. Words for spaced scripts, characters for
+ * Chinese and Japanese (units.ts), with that script's shorter line.
+ */
 export function wrapText(text: string, maxLineChars = 42, maxLines = 2): string {
-  const words = text.replace(/\s+/g, ' ').trim().split(' ').filter(Boolean)
+  const words = units(text)
   if (!words.length) return ''
-  const total = words.join(' ').length
-  if (total <= maxLineChars) return words.join(' ')
+  const max = lineLimitFor(text, maxLineChars)
+  const whole = joinUnits(words)
+  const total = whole.length
+  if (total <= max) return whole
   // Pick the split that gives the most balanced lines (2-line case), else greedy.
-  if (maxLines === 2 && total <= maxLineChars * 2 + 1) {
+  if (maxLines === 2 && total <= max * 2 + 1) {
     let best: [string, string] | null = null
     let bestDiff = Infinity
     for (let i = 1; i < words.length; i++) {
-      const a = words.slice(0, i).join(' ')
-      const b = words.slice(i).join(' ')
-      if (a.length > maxLineChars || b.length > maxLineChars) continue
+      const a = joinUnits(words.slice(0, i))
+      const b = joinUnits(words.slice(i))
+      if (a.length > max || b.length > max) continue
       const diff = Math.abs(a.length - b.length)
       if (diff < bestDiff) {
         bestDiff = diff
@@ -69,22 +80,23 @@ export function wrapText(text: string, maxLineChars = 42, maxLines = 2): string 
   const lines: string[] = []
   let cur = ''
   for (const w of words) {
-    if (cur && (cur + ' ' + w).length > maxLineChars) {
+    const next = joinPair(cur, w)
+    if (cur && next.length > max) {
       lines.push(cur)
       cur = w
-    } else cur = cur ? cur + ' ' + w : w
+    } else cur = next
   }
   if (cur) lines.push(cur)
   return lines.join('\n')
 }
 
-/** Cut text into exactly n pieces (fewer if there are not enough words), at word boundaries. */
+/** Cut text into exactly n pieces (fewer if there are not enough words), at word (or CJK character) boundaries. */
 function splitInto(text: string, n: number): string[] {
-  const words = text.split(' ')
+  const words = units(text)
   n = Math.min(n, words.length)
   if (n <= 1) return [text]
   const out: string[] = []
-  const total = text.length
+  const total = joinUnits(words).length
   let cur: string[] = []
   let used = 0
   for (const w of words) {
@@ -93,13 +105,13 @@ function splitInto(text: string, n: number): string[] {
     const next = used + w.length + (cur.length ? 1 : 0)
     // close the current piece when it is closer to the boundary than it would be with this word
     if (cur.length && k < n && Math.abs(used - boundary) < Math.abs(next - boundary)) {
-      out.push(cur.join(' '))
+      out.push(joinUnits(cur))
       cur = []
     }
     used += w.length + (cur.length || out.length ? 1 : 0)
     cur.push(w)
   }
-  if (cur.length) out.push(cur.join(' '))
+  if (cur.length) out.push(joinUnits(cur))
   return out
 }
 
@@ -111,7 +123,7 @@ interface Piece {
 
 export function buildCues(chunks: RawChunk[], options: Partial<SegmentOptions> = {}): Cue[] {
   const o = { ...DEFAULT_SEGMENT_OPTIONS, ...options }
-  const limit = o.maxLineChars * o.maxLines
+  const limitOf = (text: string) => lineLimitFor(text, o.maxLineChars) * o.maxLines
 
   // 1. Normalise: clean text, fix missing/invalid ends, drop empties, sort.
   let pieces: Piece[] = chunks
@@ -134,7 +146,7 @@ export function buildCues(chunks: RawChunk[], options: Partial<SegmentOptions> =
   const split: Piece[] = []
   for (const p of pieces) {
     const dur = p.end - p.start
-    const byText = Math.ceil(p.text.length / limit)
+    const byText = Math.ceil(p.text.length / limitOf(p.text))
     const byTime = Math.ceil(dur / o.maxDuration - EPS)
     const n = Math.max(1, byText, byTime)
     if (n === 1) {
@@ -160,11 +172,11 @@ export function buildCues(chunks: RawChunk[], options: Partial<SegmentOptions> =
       prev &&
       (prev.end - prev.start < o.minDuration || p.end - p.start < o.minDuration) &&
       p.start - prev.end <= o.mergeGap &&
-      (prev.text + ' ' + p.text).length <= limit &&
+      joinPair(prev.text, p.text).length <= limitOf(joinPair(prev.text, p.text)) &&
       p.end - prev.start <= o.maxDuration
     ) {
       prev.end = p.end
-      prev.text = prev.text + ' ' + p.text
+      prev.text = joinPair(prev.text, p.text)
     } else merged.push({ ...p })
   }
 

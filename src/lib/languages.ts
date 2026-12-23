@@ -24,6 +24,7 @@ export const LANGUAGES: Language[] = [
   { code: 'ar', native: 'العربية', whisper: 'arabic', nllb: 'arb_Arab', rtl: true, english: 'Arabic' },
   { code: 'hy', native: 'Հայերեն', whisper: 'armenian', nllb: 'hye_Armn', rtl: false, english: 'Armenian' },
   { code: 'az', native: 'Azərbaycanca', whisper: 'azerbaijani', nllb: 'azj_Latn', rtl: false, english: 'Azerbaijani' },
+  { code: 'zh', native: '中文', whisper: 'chinese', nllb: 'zho_Hans', rtl: false, english: 'Chinese (Simplified)' },
   { code: 'bn', native: 'বাংলা', whisper: 'bengali', nllb: 'ben_Beng', rtl: false, english: 'Bengali' },
   { code: 'nl', native: 'Nederlands', whisper: 'dutch', nllb: 'nld_Latn', rtl: false, english: 'Dutch' },
   { code: 'fr', native: 'Français', whisper: 'french', nllb: 'fra_Latn', rtl: false, english: 'French' },
@@ -32,6 +33,7 @@ export const LANGUAGES: Language[] = [
   { code: 'he', native: 'עברית', whisper: 'hebrew', nllb: 'heb_Hebr', rtl: true, english: 'Hebrew' },
   { code: 'hi', native: 'हिन्दी', whisper: 'hindi', nllb: 'hin_Deva', rtl: false, english: 'Hindi' },
   { code: 'id', native: 'Bahasa Indonesia', whisper: 'indonesian', nllb: 'ind_Latn', rtl: false, english: 'Indonesian' },
+  { code: 'ja', native: '日本語', whisper: 'japanese', nllb: 'jpn_Jpan', rtl: false, english: 'Japanese' },
   { code: 'ko', native: '한국어', whisper: 'korean', nllb: 'kor_Hang', rtl: false, english: 'Korean' },
   { code: 'ps', native: 'پښتو', whisper: 'pashto', nllb: 'pbt_Arab', rtl: true, english: 'Pashto' },
   { code: 'pl', native: 'Polski', whisper: 'polish', nllb: 'pol_Latn', rtl: false, english: 'Polish' },
@@ -62,6 +64,8 @@ const SCRIPT_RE: Record<string, RegExp> = {
   Deva: /\p{Script=Devanagari}/gu,
   Armn: /\p{Script=Armenian}/gu,
   Hang: /\p{Script=Hangul}/gu,
+  Hans: /\p{Script=Han}/gu,
+  Jpan: /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu,
   Beng: /\p{Script=Bengali}/gu,
 }
 
@@ -125,7 +129,7 @@ const count = (s: string, re: RegExp) => s.match(re)?.length ?? 0
 export function guessTextLanguage(texts: string[]): string | null {
   const all = texts.join(' ')
   const letters = count(all, LETTERS)
-  if (letters < 20) return null
+  if (letters < 12) return null
   const share = (re: RegExp) => count(all, re) / letters
   const pick = (code: string) => (isSupported(code) ? code : null)
   if (share(/\p{Script=Arabic}/gu) > 0.5) {
@@ -146,6 +150,8 @@ export function guessTextLanguage(texts: string[]): string | null {
   if (share(/\p{Script=Devanagari}/gu) > 0.5) return pick('hi')
   if (share(/\p{Script=Armenian}/gu) > 0.5) return pick('hy')
   if (share(/\p{Script=Hangul}/gu) > 0.5) return pick('ko')
+  // Japanese mixes kana with Chinese characters; Chinese has no kana
+  if (share(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu) > 0.5) return pick(share(/[\p{Script=Hiragana}\p{Script=Katakana}]/gu) > 0.05 ? 'ja' : 'zh')
   if (share(/\p{Script=Bengali}/gu) > 0.5) return pick('bn')
   const words = all.toLowerCase().split(/[^\p{L}']+/u).filter(Boolean)
   let best: string | null = null

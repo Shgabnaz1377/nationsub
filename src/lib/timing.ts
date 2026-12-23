@@ -43,8 +43,12 @@ export interface TimingOptions {
 export const DEFAULT_TIMING: TimingOptions = { snap: 0.5, minDuration: 1, maxDuration: 7, maxCps: 17, minGap: 0.083 }
 
 /** Reading speed limits: ~17 characters per second for English and Italian, ~15 for Persian. */
-/** reading speed limit: 15 characters/s for right-to-left scripts (Persian, Arabic, ...), 17 otherwise */
-export const maxCpsFor = (lang: string) => (isRtl(lang) ? 15 : 17)
+/**
+ * Reading speed limit in characters per second: 17 for spaced Latin/Cyrillic/... scripts, 15 for right-to-left ones
+ * (Persian, Arabic, ...), and the Netflix Timed Text Style Guide values for Chinese (9) and Japanese (4).
+ */
+const CPS: Record<string, number> = { zh: 9, ja: 4 }
+export const maxCpsFor = (lang: string) => CPS[lang] ?? (isRtl(lang) ? 15 : 17)
 
 export const readingChars = (text: string) => text.replace(/\s+/g, '').length
 

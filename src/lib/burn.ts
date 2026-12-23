@@ -1,6 +1,7 @@
 import { ALL_FORMATS, BlobSource, BufferTarget, Conversion, ConversionCanceledError, getFirstEncodableVideoCodec, Input, Mp4OutputFormat, Output, StreamTarget, WebMOutputFormat, type StreamTargetChunk, type VideoCodec, type VideoSample } from 'mediabunny'
 import type { Cue } from './segments'
 import { RTL_CHARS } from './subtitles'
+import { joinPair, units } from './units'
 
 /**
  * "Burn" subtitles into a copy of the video: every frame is decoded, the cue on screen at that time is drawn
@@ -49,8 +50,8 @@ export function fitLines(text: string, maxWidth: number, measure: (s: string) =>
   for (const line of text.split('\n').map((l) => l.trim()).filter(Boolean)) {
     if (measure(line) <= maxWidth) { out.push(line); continue }
     let cur = ''
-    for (const w of line.split(/\s+/)) {
-      const next = cur ? cur + ' ' + w : w
+    for (const w of units(line)) { // words, or characters for Chinese/Japanese
+      const next = joinPair(cur, w)
       if (cur && measure(next) > maxWidth) { out.push(cur); cur = w } else cur = next
     }
     if (cur) out.push(cur)

@@ -1,4 +1,5 @@
-import type { Cue } from './segments'
+import { joinPair, joinUnits, units } from './units'
+import { wrapText, type Cue } from './segments'
 
 /**
  * Editing a finished subtitle list by hand: split, merge, add, delete, find and replace, and undo.
@@ -26,18 +27,18 @@ export function nextUserId(cues: Cue[]): number {
  * space (one long word) is not split: the second half is "".
  */
 export function splitText(text: string, fraction: number): [string, string] {
-  const flat = text.replace(/\s*\n\s*/g, ' ').replace(/\s+/g, ' ').trim()
-  if (!flat) return ['', '']
+  const u = units(text) // words, or characters for Chinese/Japanese
+  if (!u.length) return ['', '']
+  const flat = joinUnits(u)
   const target = Math.max(0, Math.min(1, fraction)) * flat.length
   let best = -1
   let bestDist = Infinity
-  for (let i = 0; i < flat.length; i++) {
-    if (flat[i] !== ' ') continue
-    const d = Math.abs(i - target)
+  for (let i = 1; i < u.length; i++) {
+    const d = Math.abs(joinUnits(u.slice(0, i)).length - target)
     if (d < bestDist) { best = i; bestDist = d }
   }
   if (best < 0) return [flat, '']
-  return [flat.slice(0, best).trim(), flat.slice(best + 1).trim()]
+  return [joinUnits(u.slice(0, best)), joinUnits(u.slice(best))]
 }
 
 /**
@@ -69,7 +70,8 @@ export function mergeWithNext(cues: Cue[], id: number): Cue[] | null {
   const a = cues[i]
   const b = cues[i + 1]
   if (!a || !b || b.pending) return null
-  const join = (x: string, y: string) => [x.trim(), y.trim()].filter(Boolean).join(' ')
+  // joined without the old line breaks, then wrapped again like any cue (2 lines, 42 or 16 characters)
+  const join = (x: string, y: string) => wrapText(joinPair(x.replace(/\s*\n\s*/g, ' ').trim(), y.replace(/\s*\n\s*/g, ' ').trim()))
   const merged: Cue = { id: a.id, start: Math.min(a.start, b.start), end: Math.max(a.end, b.end), text: join(a.text, b.text) }
   if (a.translation !== undefined || b.translation !== undefined) merged.translation = join(a.translation ?? '', b.translation ?? '')
   return [...cues.slice(0, i), merged, ...cues.slice(i + 2)]
