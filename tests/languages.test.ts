@@ -68,5 +68,8 @@ describe('more languages (v1.9)', () => {
     expect(guessTextLanguage(['Was machst du hier?', 'Ich bin nicht sicher, aber das ist nicht mein Auto und es ist kaputt.'])).toBe('de')
     expect(guessTextLanguage(['Γεια σου, τι κάνεις σήμερα;', 'Είμαι καλά, ευχαριστώ πολύ.'])).toBe('el')
     expect(guessTextLanguage(['שלום, מה שלומך היום?', 'אני בסדר, תודה רבה לך.'])).toBe('he')
+    expect(guessTextLanguage(['안녕하세요, 오늘 어떻게 지내세요?', '저는 잘 지내요, 감사합니다.'])).toBe('ko')
+    expect(guessTextLanguage(['Bạn đang làm gì ở đây vậy?', 'Tôi đã nói với bạn rồi, đây không phải là xe của tôi.'])).toBe('vi')
+    expect(guessTextLanguage(['আপনি কেমন আছেন আজকে?', 'আমি ভালো আছি, ধন্যবাদ।'])).toBe('bn')
   })
 })

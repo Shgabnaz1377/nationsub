@@ -24,6 +24,7 @@ export const LANGUAGES: Language[] = [
   { code: 'ar', native: 'العربية', whisper: 'arabic', nllb: 'arb_Arab', rtl: true, english: 'Arabic' },
   { code: 'hy', native: 'Հայերեն', whisper: 'armenian', nllb: 'hye_Armn', rtl: false, english: 'Armenian' },
   { code: 'az', native: 'Azərbaycanca', whisper: 'azerbaijani', nllb: 'azj_Latn', rtl: false, english: 'Azerbaijani' },
+  { code: 'bn', native: 'বাংলা', whisper: 'bengali', nllb: 'ben_Beng', rtl: false, english: 'Bengali' },
   { code: 'nl', native: 'Nederlands', whisper: 'dutch', nllb: 'nld_Latn', rtl: false, english: 'Dutch' },
   { code: 'fr', native: 'Français', whisper: 'french', nllb: 'fra_Latn', rtl: false, english: 'French' },
   { code: 'de', native: 'Deutsch', whisper: 'german', nllb: 'deu_Latn', rtl: false, english: 'German' },
@@ -31,6 +32,7 @@ export const LANGUAGES: Language[] = [
   { code: 'he', native: 'עברית', whisper: 'hebrew', nllb: 'heb_Hebr', rtl: true, english: 'Hebrew' },
   { code: 'hi', native: 'हिन्दी', whisper: 'hindi', nllb: 'hin_Deva', rtl: false, english: 'Hindi' },
   { code: 'id', native: 'Bahasa Indonesia', whisper: 'indonesian', nllb: 'ind_Latn', rtl: false, english: 'Indonesian' },
+  { code: 'ko', native: '한국어', whisper: 'korean', nllb: 'kor_Hang', rtl: false, english: 'Korean' },
   { code: 'ps', native: 'پښتو', whisper: 'pashto', nllb: 'pbt_Arab', rtl: true, english: 'Pashto' },
   { code: 'pl', native: 'Polski', whisper: 'polish', nllb: 'pol_Latn', rtl: false, english: 'Polish' },
   { code: 'pt', native: 'Português', whisper: 'portuguese', nllb: 'por_Latn', rtl: false, english: 'Portuguese' },
@@ -42,6 +44,7 @@ export const LANGUAGES: Language[] = [
   { code: 'tr', native: 'Türkçe', whisper: 'turkish', nllb: 'tur_Latn', rtl: false, english: 'Turkish' },
   { code: 'uk', native: 'Українська', whisper: 'ukrainian', nllb: 'ukr_Cyrl', rtl: false, english: 'Ukrainian' },
   { code: 'ur', native: 'اردو', whisper: 'urdu', nllb: 'urd_Arab', rtl: true, english: 'Urdu' },
+  { code: 'vi', native: 'Tiếng Việt', whisper: 'vietnamese', nllb: 'vie_Latn', rtl: false, english: 'Vietnamese' },
 ]
 
 /** the three languages the app started with: interface languages and the quick "set it by hand" buttons */
@@ -58,6 +61,8 @@ const SCRIPT_RE: Record<string, RegExp> = {
   Hebr: /\p{Script=Hebrew}/gu,
   Deva: /\p{Script=Devanagari}/gu,
   Armn: /\p{Script=Armenian}/gu,
+  Hang: /\p{Script=Hangul}/gu,
+  Beng: /\p{Script=Bengali}/gu,
 }
 
 /** Share of the letters of `text` written in the script of language `code` (1 when it has no letters). */
@@ -107,6 +112,7 @@ const COMMON_WORDS: Record<string, string[]> = {
   sv: ['och', 'är', 'det', 'att', 'jag', 'du', 'inte', 'en', 'ett', 'på', 'med', 'vi', 'har', 'som', 'för', 'vad', 'den', 'av', 'men', 'så'],
   id: ['yang', 'dan', 'tidak', 'ini', 'itu', 'aku', 'saya', 'kamu', 'ada', 'apa', 'di', 'ke', 'dengan', 'akan', 'untuk', 'sudah', 'bisa', 'kita', 'mereka', 'ya'],
   az: ['və', 'bu', 'bir', 'mən', 'sən', 'nə', 'deyil', 'üçün', 'çox', 'var', 'yox', 'da', 'də', 'o', 'amma', 'kimi', 'bəli', 'xeyr', 'mənim', 'sənin'],
+  vi: ['không', 'là', 'của', 'và', 'có', 'tôi', 'bạn', 'này', 'được', 'cho', 'với', 'một', 'những', 'anh', 'em', 'đi', 'gì', 'đã', 'sẽ', 'rồi'],
 }
 const LETTERS = /\p{L}/gu
 const count = (s: string, re: RegExp) => s.match(re)?.length ?? 0
@@ -139,6 +145,8 @@ export function guessTextLanguage(texts: string[]): string | null {
   if (share(/\p{Script=Greek}/gu) > 0.5) return pick('el')
   if (share(/\p{Script=Devanagari}/gu) > 0.5) return pick('hi')
   if (share(/\p{Script=Armenian}/gu) > 0.5) return pick('hy')
+  if (share(/\p{Script=Hangul}/gu) > 0.5) return pick('ko')
+  if (share(/\p{Script=Bengali}/gu) > 0.5) return pick('bn')
   const words = all.toLowerCase().split(/[^\p{L}']+/u).filter(Boolean)
   let best: string | null = null
   let bestScore = 0
