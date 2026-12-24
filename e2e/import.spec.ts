@@ -160,3 +160,24 @@ test('typing a time: an end before the start is not taken, a start past the end 
   await start.press('Enter')
   await expect.poll(times).toEqual([[8, 9], [20, 22]])
 })
+
+test('Fix line breaks re-wraps lines that are too long, flags what still is, and Undo brings them back', async ({ page }) => {
+  const long = 'This sentence was typed on one single line that is far too wide for a screen'
+  const huge = Array(14).fill('word').join(' ') + ' ' + Array(14).fill('more').join(' ')
+  const srt = `1\n00:00:01,000 --> 00:00:06,000\n${long}\n\n2\n00:00:07,000 --> 00:00:12,000\nFine\n\n3\n00:00:13,000 --> 00:00:19,000\n${huge}\n`
+  await page.goto('./')
+  await T(page, 'open-subs').setInputFiles({ name: 'Wide.en.srt', mimeType: 'application/x-subrip', buffer: Buffer.from(srt) })
+  await expect(T(page, 'row')).toHaveCount(3)
+  await expect(T(page, 'row-check')).toHaveCount(2)
+  await expect(T(page, 'row-check').first()).toContainText('lines too long')
+  await T(page, 'sync-tools').locator('summary').click()
+  await T(page, 'fix-lines').click()
+  await expect(T(page, 'sync-note')).toContainText('2 cues re-wrapped. Still too long for 2 lines: 1')
+  const first = await T(page, 'row-text').nth(0).inputValue()
+  expect(first.split('\n')).toHaveLength(2)
+  expect(first.replace('\n', ' ')).toBe(long)
+  await expect(T(page, 'row-text').nth(1)).toHaveValue('Fine')
+  await expect(T(page, 'row-check')).toHaveCount(1)
+  await T(page, 'undo').click()
+  await expect(T(page, 'row-text').nth(0)).toHaveValue(long)
+})

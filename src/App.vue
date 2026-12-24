@@ -8,7 +8,7 @@ import { CORE_LANGUAGES, LANGUAGES, getLanguage, importLanguage, isRtl, isSuppor
 import { AudioDecodeError } from './lib/audio'
 import { bestTranslatorAvailable, defaultQuality, fastIsFine, veryWeak, needsNllb, translatorChoice, translatorPlan, whisperChoice, type AvoidList, type DeviceCaps, type Quality, type Translator } from './lib/config'
 import { detectCaps } from './lib/device'
-import { resolveOverlaps, type Cue } from './lib/segments'
+import { resolveOverlaps, wrapText, type Cue } from './lib/segments'
 import { downloadName, parseSubtitles, subtitleBaseName, toSrt, toVtt } from './lib/subtitles'
 import type { BurnJob, BurnSize } from './lib/burn'
 import { addCueAfter, bilingualCues, countMatches, deleteCue, EditHistory, mergeWithNext, replaceAll, splitCue, toPlainText, type FindOptions } from './lib/editOps'
@@ -20,7 +20,7 @@ import { HOP_S, windowCount } from './lib/windows'
 import { applyMap, scaleOf, shiftCues, syncLine, type SyncPoint } from './lib/sync'
 import { webgpuGain } from './lib/accuracy'
 import { decodeText } from './lib/decode'
-import { cueChecks } from './lib/checks'
+import { cueChecks, tooLongLines } from './lib/checks'
 import { maxCpsFor, readingChars, retimeCues } from './lib/timing'
 import { VAD_MODEL } from './lib/vad'
 import { MIRROR_MODELS } from './lib/mirror'
@@ -850,6 +850,23 @@ function fixTiming() {
   list.sort((a, b) => a.start - b.start)
   syncNote.value = t('fixTimingDone', { n: changed })
 }
+/**
+ * Line breaks on the whole list (for opened files and hand edits): each line and its translation re-wrapped into at
+ * most 2 balanced lines of 42 characters (16 in Chinese and Japanese). The words stay as they are. Undoable.
+ */
+function fixLines() {
+  const list = committed.value
+  const rewrap = (x: string) => wrapText(x.replace(/\s*\n\s*/g, ' ').trim())
+  const changed = list.filter((c) => tooLongLines(c.text) || (c.translation !== undefined && tooLongLines(c.translation)))
+  if (!changed.length) { syncNote.value = t('fixLinesNone'); return }
+  remember()
+  for (const c of changed) {
+    if (tooLongLines(c.text)) c.text = rewrap(c.text)
+    if (c.translation !== undefined && tooLongLines(c.translation)) c.translation = rewrap(c.translation)
+  }
+  const still = changed.filter((c) => tooLongLines(c.text) || (c.translation !== undefined && tooLongLines(c.translation))).length
+  syncNote.value = t('fixLinesDone', { n: changed.length }) + (still ? ' ' + t('fixLinesStill', { n: still }) : '')
+}
 function shift(fromSelected: boolean) {
   if (!Number.isFinite(shiftMs.value) || !shiftMs.value) return
   if (fromSelected && !selected.value) return
@@ -1499,8 +1516,9 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
               </div>
               <div class="sync-row">
                 <button class="ghost" data-test="fix-timing" @click="fixTiming">{{ t('fixTiming') }}</button>
+                <button class="ghost" data-test="fix-lines" @click="fixLines">{{ t('fixLines') }}</button>
               </div>
-              <p class="hint">{{ t('fixTimingHelp') }}</p>
+              <p class="hint">{{ t('fixTimingHelp') }} {{ t('fixLinesHelp') }}</p>
               <p class="hint"><strong>{{ t('syncTwoTitle') }}</strong> {{ t('syncTwoHelp') }}</p>
               <div class="sync-row">
                 <button class="ghost" data-test="sync-mark" :disabled="!selected" @click="markSync">{{ t('syncMark', { t: formatClock(currentTime) }) }}</button>
