@@ -139,3 +139,14 @@ describe('files saved without the blank line between cues', () => {
     expect(parseSubtitles('1\n00:00:01,000 --> 00:00:02,000\nleft --> right\n').cues[0]!.text).toBe('left --> right')
   })
 })
+
+describe('times written by other tools', () => {
+  it('milliseconds after a colon are read', () => {
+    const { cues, skipped } = parseSubtitles('1\n00:00:01:500 --> 00:00:02:250\nHi\n')
+    expect(skipped).toBe(0)
+    expect([cues[0]!.start, cues[0]!.end]).toEqual([1.5, 2.25])
+  })
+  it('h:m:s is still h:m:s', () => {
+    expect(parseSubtitles('1\n1:02:03 --> 1:02:05\nHi\n').cues[0]!.start).toBe(3723)
+  })
+})

@@ -1,7 +1,7 @@
 /** Strings added in v1.5 (timing tools, speech detector, quality harness). They override same-named keys in i18n.ts. */
 export const timingStrings: Record<'en' | 'it' | 'fa', Record<string, string>> = {
   en: {
-    timeHint: 'minutes:seconds (1:15.5), hours:minutes:seconds (1:02:03.25), or seconds (75.5)',
+    timeHint: 'minutes:seconds (1:15.5), hours:minutes:seconds (1:02:03.25), or seconds (75.5). Up and Down move it by 0.1 s, with Shift by 1 s.',
     check_longLine: 'lines too long (more than 2, or over 42 characters)',
     fixLines: 'Fix line breaks',
     fixLinesHelp: 'Re-wraps lines that are too long into at most 2 balanced lines (42 characters, 16 in Chinese and Japanese). The words stay as they are. Undo brings it back.',
@@ -47,7 +47,7 @@ export const timingStrings: Record<'en' | 'it' | 'fa', Record<string, string>> =
     syncKeys: 'Keys: [ sets the start of the selected cue to the video’s time, ] sets its end.',
   },
   it: {
-    timeHint: 'minuti:secondi (1:15.5), ore:minuti:secondi (1:02:03.25) o secondi (75.5)',
+    timeHint: 'minuti:secondi (1:15.5), ore:minuti:secondi (1:02:03.25) o secondi (75.5). Su e Giù lo spostano di 0,1 s, con Maiusc di 1 s.',
     check_longLine: 'righe troppo lunghe (più di 2, o oltre 42 caratteri)',
     fixLines: 'Correggi gli a capo',
     fixLinesHelp: 'Rimanda a capo le righe troppo lunghe in al massimo 2 righe bilanciate (42 caratteri, 16 in cinese e giapponese). Le parole restano le stesse. Annulla le riporta com’erano.',
@@ -93,7 +93,7 @@ export const timingStrings: Record<'en' | 'it' | 'fa', Record<string, string>> =
     syncKeys: 'Tasti: [ mette l’inizio del sottotitolo scelto al tempo del video, ] la fine.',
   },
   fa: {
-    timeHint: 'دقیقه:ثانیه (1:15.5)، ساعت:دقیقه:ثانیه (1:02:03.25) یا ثانیه (75.5)',
+    timeHint: 'دقیقه:ثانیه (1:15.5)، ساعت:دقیقه:ثانیه (1:02:03.25) یا ثانیه (75.5). کلیدهای بالا و پایین ۰٫۱ ثانیه جابه‌جا می‌کنند، با Shift یک ثانیه.',
     check_longLine: 'خط‌ها خیلی بلندند (بیش از ۲ خط، یا بیش از ۴۲ نویسه)',
     fixLines: 'درست کردن شکست خط‌ها',
     fixLinesHelp: 'خط‌های خیلی بلند را در حداکثر ۲ خط متعادل می‌چیند (۴۲ نویسه، در چینی و ژاپنی ۱۶). کلمه‌ها همان می‌مانند. با «واگرد» برمی‌گردد.',
