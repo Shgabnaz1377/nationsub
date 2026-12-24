@@ -1,6 +1,12 @@
 /** Strings added in v1.5 (timing tools, speech detector, quality harness). They override same-named keys in i18n.ts. */
 export const timingStrings: Record<'en' | 'it' | 'fa', Record<string, string>> = {
   en: {
+    check_longLine: 'lines too long (more than 2, or over 42 characters)',
+    fixLines: 'Fix line breaks',
+    fixLinesHelp: 'Re-wraps lines that are too long into at most 2 balanced lines (42 characters, 16 in Chinese and Japanese). The words stay as they are. Undo brings it back.',
+    fixLinesDone: '{n} cues re-wrapped.',
+    fixLinesStill: 'Still too long for 2 lines: {n} (split them with ✂ or shorten them).',
+    fixLinesNone: 'Every line already fits: nothing changed.',
     aiRecommended: 'Recommended for Persian → English: AI translation',
     aiChoiceLocalTitle: 'Off (default):',
     aiChoiceLocal: 'translated on this computer, nothing leaves it. Line by line, so slang, idioms and names often come out literal.',
@@ -40,6 +46,12 @@ export const timingStrings: Record<'en' | 'it' | 'fa', Record<string, string>> =
     syncKeys: 'Keys: [ sets the start of the selected cue to the video’s time, ] sets its end.',
   },
   it: {
+    check_longLine: 'righe troppo lunghe (più di 2, o oltre 42 caratteri)',
+    fixLines: 'Correggi gli a capo',
+    fixLinesHelp: 'Rimanda a capo le righe troppo lunghe in al massimo 2 righe bilanciate (42 caratteri, 16 in cinese e giapponese). Le parole restano le stesse. Annulla le riporta com’erano.',
+    fixLinesDone: '{n} sottotitoli rimandati a capo.',
+    fixLinesStill: 'Ancora troppo lunghi per 2 righe: {n} (dividili con ✂ o accorciali).',
+    fixLinesNone: 'Tutte le righe stanno già nei limiti: nessuna modifica.',
     aiRecommended: 'Consigliata dal persiano all’inglese: la traduzione con IA',
     aiChoiceLocalTitle: 'Spenta (predefinito):',
     aiChoiceLocal: 'tradotto su questo computer, nulla esce. Riga per riga, quindi gergo, modi di dire e nomi spesso escono alla lettera.',
@@ -79,6 +91,12 @@ export const timingStrings: Record<'en' | 'it' | 'fa', Record<string, string>> =
     syncKeys: 'Tasti: [ mette l’inizio del sottotitolo scelto al tempo del video, ] la fine.',
   },
   fa: {
+    check_longLine: 'خط‌ها خیلی بلندند (بیش از ۲ خط، یا بیش از ۴۲ نویسه)',
+    fixLines: 'درست کردن شکست خط‌ها',
+    fixLinesHelp: 'خط‌های خیلی بلند را در حداکثر ۲ خط متعادل می‌چیند (۴۲ نویسه، در چینی و ژاپنی ۱۶). کلمه‌ها همان می‌مانند. با «واگرد» برمی‌گردد.',
+    fixLinesDone: 'خط‌های {n} زیرنویس دوباره چیده شد.',
+    fixLinesStill: '{n} زیرنویس هنوز برای ۲ خط بلندند: آن‌ها را تقسیم (✂) یا کوتاه کنید.',
+    fixLinesNone: 'همهٔ خط‌ها از قبل در اندازه‌اند: چیزی تغییر نکرد.',
     aiRecommended: 'پیشنهاد برای فارسی ← انگلیسی: ترجمه با هوش مصنوعی',
     aiChoiceLocalTitle: 'خاموش (پیش‌فرض):',
     aiChoiceLocal: 'روی همین رایانه ترجمه می‌شود و چیزی بیرون نمی‌رود. خط به خط، پس زبان محاوره، اصطلاحات و نام‌ها اغلب تحت‌اللفظی درمی‌آیند.',

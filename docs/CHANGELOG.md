@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **Lines too long:** a subtitle with more than 2 lines, or a line over 42 characters (16 in Chinese and Japanese), is now one of the "cues to check". **Fix line breaks** (in the timing tools) re-wraps them into at most 2 balanced lines without changing a word, and says how many still need splitting. This is mostly for opened subtitle files and hand edits; NationSub's own lines were already wrapped. Undo brings them back.
 - **Chinese and Japanese loops:** when Whisper repeats a phrase over and over in Chinese or Japanese (written without spaces), the repeats are now collapsed and the line is flagged, as they already were in other languages. Laughter such as 哈哈哈 is left alone.
 - **Download names** of an opened subtitle file drop only a language tag ("Film.eng.srt" → "Film.it.srt"); "Film.WEB.srt" used to lose "WEB".
 - **Saving can fail:** if the browser will not store the progress (storage full, private window), the page now says so once, so the subtitles can be downloaded before the tab is closed. Before, the failure was silent.

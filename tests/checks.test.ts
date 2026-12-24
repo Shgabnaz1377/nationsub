@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { cueChecks } from '../src/lib/checks'
+import { cueChecks, tooLongLines } from '../src/lib/checks'
+import { wrapText } from '../src/lib/segments'
 import { toSrt, toVtt } from '../src/lib/subtitles'
 
 const cue = (o: Partial<Parameters<typeof cueChecks>[0]> = {}) => ({ id: 1, start: 0, end: 2, text: 'سلام خوبی', ...o })
@@ -46,5 +47,26 @@ describe('machine-made note in the downloads', () => {
     expect(cueChecks(cue({ start: 0, end: 4, text: 'Ин имконијат хубарои дидані' }), null, 'tg')).toEqual([])
     expect(cueChecks(cue({ start: 0, end: 4, text: 'کچھ آلوں میں آسر کندر' }), null, 'hi')).toEqual(['wrongScript']) // Hindi in Urdu script
     expect(cueChecks(cue({ start: 0, end: 4, text: 'سلام، OK' }), null, 'fa')).toEqual([]) // too few letters to judge
+  })
+})
+
+describe('lines too long to read in one look', () => {
+  const long = 'This sentence is written on one single line that is far too wide'
+  it('more than 2 lines, or a line over 42 characters (16 in Chinese and Japanese)', () => {
+    expect(tooLongLines('Short line\nand another')).toBe(false)
+    expect(tooLongLines(long)).toBe(true)
+    expect(tooLongLines('one\ntwo\nthree')).toBe(true)
+    expect(tooLongLines('这是一个非常非常长的中文句子没有任何换行的地方')).toBe(true)
+    expect(tooLongLines('这是一个中文句子')).toBe(false)
+    expect(tooLongLines('a\n\n  \nb')).toBe(false) // blank lines are not counted
+  })
+  it('is a reason to check the cue, for the original line and the translation', () => {
+    expect(cueChecks(cue({ end: 10, text: long }), null)).toEqual(['longLine'])
+    expect(cueChecks(cue({ end: 10, translation: long }), 'en')).toEqual(['longLine'])
+    expect(cueChecks(cue({ end: 10, translation: 'This sentence is written\non two balanced lines' }), 'en')).toEqual([])
+  })
+  it('wrapText puts every long line back within the limits', () => {
+    expect(tooLongLines(wrapText(long))).toBe(false)
+    expect(wrapText(long).split('\n')).toHaveLength(2)
   })
 })
