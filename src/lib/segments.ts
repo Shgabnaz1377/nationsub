@@ -201,14 +201,15 @@ const round3 = (n: number) => Math.round(n * 1000) / 1000
 
 /** Fix overlaps after the user edits times: each cue ends before the next begins. */
 export function resolveOverlaps(cues: Cue[]): Cue[] {
-  const sorted = [...cues].sort((a, b) => a.start - b.start || a.end - b.end)
+  // a stable sort: cues with the same start stay in their order
+  const sorted = [...cues].sort((a, b) => a.start - b.start)
   const out: Cue[] = []
   sorted.forEach((c, i) => {
     const prev = out[out.length - 1]
-    // two cues given the same start: the later one starts when the earlier one ends
+    // two cues given the same start: the later one starts when the earlier one ends, and keeps its length
     const start = prev && c.start < prev.end ? prev.end : c.start
     const next = sorted[i + 1]
-    let end = Math.max(c.end, start + EPS)
+    let end = Math.max(c.end, start + (c.end - c.start), start + EPS)
     if (next && end > next.start && next.start > start) end = next.start
     out.push({ ...c, start: round3(start), end: round3(end) })
   })

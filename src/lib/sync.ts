@@ -19,8 +19,11 @@ export function shiftCues<T extends Timed>(cues: T[], ms: number, fromId?: numbe
   if (from < 0) return
   for (const c of cues.slice(from)) {
     const len = c.end - c.start
+    // a cue pushed wholly before 0:00 starts at 0:00 and keeps its length (it used to shrink to 1 ms and
+    // vanish); the caller then moves the ones that now overlap one after the other
     c.start = r3(Math.max(0, c.start + d))
-    c.end = r3(Math.max(c.start + Math.min(len, 0.001), c.end + d))
+    const end = c.end + d
+    c.end = r3(end > c.start + 0.001 ? end : c.start + len)
   }
 }
 
