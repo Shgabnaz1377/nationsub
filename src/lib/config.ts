@@ -57,8 +57,15 @@ export interface WhisperChoice {
  * Which Whisper to use. "Better" is the large-v3-turbo model on WebGPU (much stronger
  * for Persian); without WebGPU (or without fp16 shaders) it falls back to whisper-small.
  */
-export function whisperChoice(quality: Quality, caps: DeviceCaps): WhisperChoice {
-  if (quality === 'better' && caps.webgpu && caps.f16)
+/**
+ * Languages where whisper-small was measured to beat large-v3-turbo (docs/eval/accuracy.md): Tajik,
+ * 26% of the letters wrong with small, 101% with turbo. Better uses small for them even with WebGPU,
+ * when the language is set by hand (auto-detect hears Tajik as Persian anyway).
+ */
+export const SMALL_BEATS_TURBO = ['tg']
+
+export function whisperChoice(quality: Quality, caps: DeviceCaps, spoken = 'auto'): WhisperChoice {
+  if (quality === 'better' && caps.webgpu && caps.f16 && !SMALL_BEATS_TURBO.includes(spoken))
     return {
       id: 'onnx-community/whisper-large-v3-turbo',
       dtype: { encoder_model: 'fp16', decoder_model_merged: 'q4' },
