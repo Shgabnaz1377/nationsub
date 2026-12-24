@@ -124,3 +124,18 @@ describe('times in the editor', () => {
     }
   })
 })
+
+describe('files saved without the blank line between cues', () => {
+  it('each "start --> end" line starts its own cue, and the number before it is dropped', () => {
+    const srt = '1\n00:00:01,000 --> 00:00:02,000\nHello\n2\n00:00:03,000 --> 00:00:04,000\nWorld\nsecond line\n3\n00:00:05,000 --> 00:00:06,000\nEnd\n'
+    const { cues, skipped } = parseSubtitles(srt)
+    expect(skipped).toBe(0)
+    expect(cues.map((c) => [c.start, c.end, c.text])).toEqual([[1, 2, 'Hello'], [3, 4, 'World\nsecond line'], [5, 6, 'End']])
+  })
+  it('a number that is the last word of a cue is kept when no time follows it', () => {
+    expect(parseSubtitles('1\n00:00:01,000 --> 00:00:02,000\nThe answer is\n42\n').cues[0]!.text).toBe('The answer is\n42')
+  })
+  it('a line with an arrow that is not a time stays text', () => {
+    expect(parseSubtitles('1\n00:00:01,000 --> 00:00:02,000\nleft --> right\n').cues[0]!.text).toBe('left --> right')
+  })
+})
