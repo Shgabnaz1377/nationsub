@@ -32,14 +32,31 @@ export const RTL_CHARS = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/
 /** 'auto': only the lines in a right-to-left script are wrapped (both languages in one cue). */
 export type RtlMode = boolean | 'auto'
 
-function body(cue: Cue, rtl: RtlMode): string {
-  if (rtl === 'auto') return cue.text.split('\n').map((l) => (RTL_CHARS.test(l) ? rtlLines(l) : l)).join('\n')
-  return rtl ? rtlLines(cue.text) : cue.text
+/**
+ * The text as it may stand in a cue block: a blank line would end the cue there (players drop the rest,
+ * and a re-opened file loses it), and "-->" would be read as a new timing line, so blank lines go and
+ * the arrow becomes "→".
+ */
+export function cueText(text: string): string {
+  return text
+    .split('\n')
+    .map((l) => l.replace(/-->/g, '→').trimEnd())
+    .filter((l) => l.trim())
+    .join('\n')
 }
+
+function body(cue: Cue, rtl: RtlMode): string {
+  const text = cueText(cue.text)
+  if (rtl === 'auto') return text.split('\n').map((l) => (RTL_CHARS.test(l) ? rtlLines(l) : l)).join('\n')
+  return rtl ? rtlLines(text) : text
+}
+
+/** cues with nothing to show are left out of a file: an empty cue only confuses players and editors */
+const shown = (cues: Cue[]) => cues.filter((c) => cueText(c.text))
 
 export function toSrt(cues: Cue[], rtl: RtlMode = false): string {
   return (
-    cues
+    shown(cues)
       .map(
         (c, i) =>
           `${i + 1}\n${formatTimestamp(c.start, ',')} --> ${formatTimestamp(c.end, ',')}\n${body(c, rtl)}\n`,
@@ -50,7 +67,7 @@ export function toSrt(cues: Cue[], rtl: RtlMode = false): string {
 
 /** `note`: a WebVTT NOTE block after the header (e.g. "machine-generated, not reviewed"); players do not show it. */
 export function toVtt(cues: Cue[], rtl: RtlMode = false, note = ''): string {
-  const blocks = cues.map(
+  const blocks = shown(cues).map(
     (c, i) =>
       `${i + 1}\n${formatTimestamp(c.start, '.')} --> ${formatTimestamp(c.end, '.')}\n${body(c, rtl)}\n`,
   )
@@ -74,7 +91,8 @@ export function parseTimestamp(s: string): number | null {
   const sec = Number(m[3])
   if (min > 59 || sec > 59) return null
   const frac = m[4] ? Number(m[4].padEnd(3, '0')) / 1000 : 0
-  return h * 3600 + min * 60 + sec + frac
+  // whole milliseconds: 2.389 must read back as 2.389, not 2.3890000000000002
+  return Math.round((h * 3600 + min * 60 + sec + frac) * 1000) / 1000
 }
 
 /** direction marks that NationSub (and other tools) put around lines, and VTT/SRT markup */

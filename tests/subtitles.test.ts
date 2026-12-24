@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { PDF, RLE, downloadName, formatTimestamp, rtlLines, toSrt, toVtt } from '../src/lib/subtitles'
+import { PDF, RLE, downloadName, formatTimestamp, parseSubtitles, rtlLines, toSrt, toVtt } from '../src/lib/subtitles'
 import type { Cue } from '../src/lib/segments'
 
 const cues: Cue[] = [
@@ -62,5 +62,23 @@ describe('download name', () => {
   })
   it('strips unsafe characters', () => {
     expect(downloadName('a/b:c?.mp4', 'en', 'srt')).toBe('a_b_c_.en.srt')
+  })
+})
+
+describe('cue text that would break a file', () => {
+  const cues = [
+    { id: 1, start: 1, end: 2, text: 'one\n\ntwo' },
+    { id: 2, start: 3, end: 4, text: 'a --> b' },
+    { id: 3, start: 5, end: 6, text: '  \n ' },
+    { id: 4, start: 7, end: 8, text: '42' },
+  ]
+  it.each([['srt', toSrt(cues)], ['vtt', toVtt(cues)]])('%s: a blank line or an arrow in the text loses nothing, empty cues are left out', (_, out) => {
+    const back = parseSubtitles(out)
+    expect(back.skipped).toBe(0)
+    expect(back.cues.map((c) => c.text)).toEqual(['one\ntwo', 'a → b', '42'])
+    expect(back.cues.map((c) => c.start)).toEqual([1, 3, 7])
+  })
+  it('numbers the cues of the file without gaps', () => {
+    expect(toSrt(cues)).toMatch(/^1\n[\s\S]*\n\n2\n[\s\S]*\n\n3\n00:00:07,000/)
   })
 })
