@@ -108,7 +108,12 @@ export function retimeCues<T extends TimedCue>(cues: T[], speech: SpeechRegion[]
   times.forEach((t, i) => {
     const next = i + 1 < times.length ? times[i + 1]!.start : (opts.nextStart ?? Infinity)
     // never earlier than the gap after the previous cue
-    if (t.start < prevEnd + o.minGap) t.start = Math.min(prevEnd + o.minGap, t.end - 0.05)
+    // (a cue that snapped onto the same speech as the one before, and ends before it, moves after it:
+    // keeping it inside its own time would put it before or over the previous cue)
+    if (t.start < prevEnd + o.minGap) {
+      t.start = prevEnd + o.minGap
+      if (t.end < t.start + 0.05) t.end = t.start + 0.05
+    }
     const limit = next - o.minGap
     const want = Math.max(o.minDuration, readingChars(sorted[i]!.text) / o.maxCps)
     let end = Math.min(t.end, t.start + o.maxDuration)

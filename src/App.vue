@@ -4,7 +4,7 @@ import '@fontsource/vazirmatn/400.css'
 import '@fontsource/vazirmatn/700.css'
 import Logo from './components/Logo.vue'
 import { t, uiLang, setUiLang, uiDir, UI_STRINGS } from './i18n'
-import { CORE_LANGUAGES, LANGUAGES, getLanguage, guessTextLanguage, isRtl } from './lib/languages'
+import { CORE_LANGUAGES, LANGUAGES, getLanguage, importLanguage, isRtl } from './lib/languages'
 import { AudioDecodeError } from './lib/audio'
 import { bestTranslatorAvailable, defaultQuality, fastIsFine, veryWeak, needsNllb, translatorChoice, translatorPlan, whisperChoice, type AvoidList, type DeviceCaps, type Quality, type Translator } from './lib/config'
 import { detectCaps } from './lib/device'
@@ -101,8 +101,26 @@ function setRowText(c: Cue, v: string) {
   else c.text = v
 }
 const translationPending = (c: Cue) => showingTranslated.value && c.translation === undefined
+/**
+ * Everything a row of the editor shows depends on. A film has thousands of rows: without this, every key
+ * typed and every tick of the playing video re-rendered all of them (about 90 ms a key at 1,500 lines).
+ */
+const rowMemo = (c: Cue) => [c.text, c.translation, c.start, c.end, c.pending, isActive(c), c.id === selectedId.value, showingTranslated.value, viewRtl.value, uiLang.value, hasTranslation.value, target.value, spokenResult.value]
 // ---- cues to check (src/lib/checks.ts): flagged rows, and a filter that shows only them ----
-const checksOf = (c: Cue) => (c.pending ? [] : cueChecks(c, hasTranslation.value ? target.value : null, spokenResult.value || undefined))
+// remembered per cue until its text, times or the languages change: the count of flagged rows is taken
+// on every key typed, and checking a few thousand lines each time made typing lag
+const checkCache = new WeakMap<Cue, { key: string; reasons: ReturnType<typeof cueChecks> }>()
+function checksOf(c: Cue) {
+  if (c.pending) return []
+  const tgt = hasTranslation.value ? target.value : null
+  const sp = spokenResult.value || undefined
+  const key = `${c.start}|${c.end}|${tgt}|${sp}|${(c.flags ?? []).join(",")}|${c.translation ?? "\u0000"}|${c.text}`
+  const hit = checkCache.get(c)
+  if (hit?.key === key) return hit.reasons
+  const reasons = cueChecks(c, tgt, sp)
+  checkCache.set(c, { key, reasons })
+  return reasons
+}
 const toCheck = computed(() => tracks.original.filter((c) => checksOf(c).length).length)
 const onlyCheck = ref(false)
 const listedCues = computed(() => (onlyCheck.value ? tracks.original.filter((c) => checksOf(c).length) : cues.value))
@@ -121,10 +139,22 @@ function rebuildVtt() {
   if (vttUrl.value) URL.revokeObjectURL(vttUrl.value)
   vttUrl.value = URL.createObjectURL(new Blob([toVtt(shownCues.value, viewRtl.value)], { type: 'text/vtt' }))
 }
-watch([shownCues, viewRtl], () => {
+/**
+ * A fingerprint of what the cues show (FNV-1a over times, text, translation and marks). Watching it is far
+ * cheaper than a deep watch of thousands of cue objects, which Vue walks property by property on every key.
+ */
+function cueSignature(list: Cue[]): string {
+  let h = 0x811c9dc5
+  for (const c of list) {
+    const s = `${c.id}|${c.start}|${c.end}|${c.pending ? 1 : 0}|${c.flags?.join(',') ?? ''}|${c.translation ?? '\u0000'}|${c.text}\n`
+    for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193)
+  }
+  return `${list.length}:${h >>> 0}`
+}
+watch([() => cueSignature(cues.value), showingTranslated, viewRtl], () => {
   clearTimeout(vttTimer)
   vttTimer = setTimeout(rebuildVtt, 250)
-}, { deep: true })
+})
 rebuildVtt()
 onBeforeUnmount(() => { if (vttUrl.value) URL.revokeObjectURL(vttUrl.value) })
 watch(vttUrl, () => {
@@ -136,10 +166,10 @@ watch(vttUrl, () => {
 
 // ---- saving edits
 let saveTimer: ReturnType<typeof setTimeout> | undefined
-watch(() => tracks.original, () => {
+watch(() => cueSignature(tracks.original), () => {
   clearTimeout(saveTimer)
   saveTimer = setTimeout(() => { void job?.persist() }, 1500)
-}, { deep: true })
+})
 
 // ---- models / estimate for the confirm dialog
 const choice = computed(() => whisperChoice(quality.value, caps.value, spoken.value))
@@ -355,7 +385,7 @@ async function importSubs(f: File | undefined | null) {
   try { ({ text, encoding } = decodeText(new Uint8Array(await f.arrayBuffer()))) } catch (e) { fail(e); return }
   const { cues: parsed, skipped } = parseSubtitles(text)
   if (!parsed.length) { error.value = t('importNone', { f: f.name }); return }
-  const guess = spoken.value !== 'auto' ? spoken.value : (guessTextLanguage(parsed.map((c) => c.text)) ?? lastSpoken() ?? 'en')
+  const guess = importLanguage(parsed.map((c) => c.text), spoken.value, lastSpoken())
   // Persian typed on an Arabic keyboard, or saved as Windows-1256, has Arabic ي and ك: use the Persian letters
   if (guess === 'fa') for (const c of parsed) c.text = c.text.replace(/ي/g, 'ی').replace(/ك/g, 'ک')
   subsFile.value = f
@@ -771,10 +801,14 @@ function seek(c: Cue) {
 function onTime() { currentTime.value = video.value?.currentTime ?? 0 }
 function isActive(c: Cue) { return currentTime.value >= c.start && currentTime.value < c.end }
 function editTime(c: Cue, field: 'start' | 'end', ev: Event) {
-  const v = parseFloat((ev.target as HTMLInputElement).value)
-  if (!Number.isFinite(v) || v < 0) return
+  const input = ev.target as HTMLInputElement
+  const v = Math.round(parseFloat(input.value) * 1000) / 1000
+  // an end at or before the start would leave a cue of 1 ms that is never seen: not taken
+  if (!Number.isFinite(v) || v < 0 || (field === 'end' && v <= c.start)) { input.value = String(c[field]); return }
   remember()
-  c[field] = Math.round(v * 1000) / 1000
+  // a start moved past the end takes the end along (the cue keeps its length)
+  if (field === 'start' && v >= c.end) c.end = Math.round((v + (c.end - c.start)) * 1000) / 1000
+  c[field] = v
   fixOverlaps()
 }
 function fixOverlaps() {
@@ -1477,7 +1511,7 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
             </details>
             <label v-if="toCheck || onlyCheck" class="check only-check"><input v-model="onlyCheck" type="checkbox" data-test="only-check" /><span>{{ t('onlyCheck', { n: toCheck }) }}</span></label>
             <div class="rows" data-test="rows">
-              <div v-for="c in listedCues" :key="(c.pending ? 'p' : 'c') + c.id" class="row" :class="{ active: isActive(c), pending: c.pending, selected: !c.pending && c.id === selectedId }" data-test="row" :data-cue="c.id" :title="c.pending ? t('stillFinishing') : ''" @click="pick(c)" @focusin="onRowFocus(c)">
+              <div v-for="c in listedCues" :key="(c.pending ? 'p' : 'c') + c.id" v-memo="rowMemo(c)" class="row" :class="{ active: isActive(c), pending: c.pending, selected: !c.pending && c.id === selectedId }" data-test="row" :data-cue="c.id" :title="c.pending ? t('stillFinishing') : ''" @click="pick(c)" @focusin="onRowFocus(c)">
                 <div class="times" dir="ltr">
                   <input type="number" step="0.1" min="0" inputmode="decimal" :value="c.start" :disabled="c.pending" :aria-label="t('start')" @click.stop @change="editTime(c, 'start', $event)" />
                   <span aria-hidden="true">→</span>

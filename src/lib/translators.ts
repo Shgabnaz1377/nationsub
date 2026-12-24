@@ -5,7 +5,7 @@
 import type { ContextLine } from './contextPlan'
 import { recentContext } from './contextPlan'
 import { getLanguage, toNllb } from './languages'
-import { cleanGemmaOutput, gemmaMessages, gemmaSource, maxNewTokens, nllbPieces } from './onDevice'
+import { cleanGemmaOutput, gemmaMessages, gemmaSource, maxNewTokens, nllbPieces, sourceUnits } from './onDevice'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -25,7 +25,7 @@ export function nllbTranslate(nllb: any): Translate {
         const r = await nllb([piece], {
           src_lang: toNllb(spoken),
           tgt_lang: toNllb(getLanguage(target).code),
-          max_new_tokens: Math.min(200, Math.ceil(piece.split(/\s+/).length * 3.5) + 10),
+          max_new_tokens: Math.min(200, Math.ceil(sourceUnits(piece) * 3.5) + 10),
           no_repeat_ngram_size: 4,
         })
         const first = Array.isArray(r) ? r[0] : r

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { applyMap, scaleOf, shiftCues, syncLine } from '../src/lib/sync'
+import { resolveOverlaps } from '../src/lib/segments'
 
 const cues = () => [
   { id: 1, start: 0.2, end: 1.5 },
@@ -12,6 +13,14 @@ describe('shiftCues', () => {
     const c = cues()
     shiftCues(c, -500)
     expect(c).toEqual([{ id: 1, start: 0, end: 1 }, { id: 2, start: 9.5, end: 11.5 }, { id: 3, start: 99.5, end: 103 }])
+  })
+  it('a cue pushed wholly before 0:00 keeps its length instead of shrinking to nothing', () => {
+    const c = [{ id: 1, start: 1, end: 2.5 }, { id: 2, start: 3, end: 4 }]
+    shiftCues(c, -5000)
+    expect(c).toEqual([{ id: 1, start: 0, end: 1.5 }, { id: 2, start: 0, end: 1 }])
+    // and after the overlap repair the app runs next, both are shown, in their order, one after the other
+    const fixed = resolveOverlaps(c.map((x) => ({ ...x, text: String(x.id) })))
+    expect(fixed.map((x) => [x.text, x.start, x.end])).toEqual([['1', 0, 1.5], ['2', 1.5, 2.5]])
   })
   it('shifts only from the chosen cue onward', () => {
     const c = cues()

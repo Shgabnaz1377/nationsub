@@ -95,6 +95,8 @@ video::cue { font-family: 'Vazirmatn', system-ui, sans-serif; }
 .actions .wide { flex-basis: 100%; }
 .rows { display: grid; gap: 8px; }
 .row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); cursor: pointer; }
+/* a film has thousands of rows: the browser lays out only the ones on screen (typing stayed slow without it) */
+.row { content-visibility: auto; contain-intrinsic-size: auto 104px; }
 .row.active { background: var(--hl); border-color: var(--accent); }
 .times { display: flex; align-items: center; gap: 6px; color: var(--muted); }
 .times input { width: 5.6rem; min-height: 40px; padding: 4px 8px; }

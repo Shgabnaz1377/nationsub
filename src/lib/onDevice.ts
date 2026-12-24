@@ -7,6 +7,7 @@ import type { ContextLine } from './contextPlan'
 import { applyGlossary } from './glossary'
 import { normalizeColloquial } from './idioms'
 import { splitSentences } from './sentences'
+import { units } from './units'
 
 /** A name or term of this film: how it is written in the spoken language, and how it must appear in the subtitles. */
 export interface NameEntry {
@@ -101,4 +102,10 @@ export function cleanGemmaOutput(s: string): string {
 }
 
 /** How many new tokens a translation of this text may take (stops runaways). */
-export const maxNewTokens = (text: string) => Math.min(256, Math.ceil(text.split(/\s+/).length * 4) + 16)
+/**
+ * How long the source is, for the token budget of its translation: words, and in Chinese and Japanese
+ * (no spaces) each character, so a 12-character Chinese line is not given the budget of one word.
+ */
+export const sourceUnits = (text: string) => Math.max(1, units(text).length)
+
+export const maxNewTokens = (text: string) => Math.min(256, Math.ceil(sourceUnits(text) * 4) + 16)
