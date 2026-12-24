@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto'
-import { beforeEach, describe, expect, it } from 'vitest'
-import { resumeKey, resumeStore, type ResumeRecord } from '../src/lib/resumeStore'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { KEEP, prune, resumeKey, resumeStore, type ResumeRecord } from '../src/lib/resumeStore'
 import { estimateRemaining, formatClock, guessSeconds } from '../src/lib/estimate'
 import { NLLB_MODEL, defaultQuality, needsNllb, whisperChoice } from '../src/lib/config'
 
@@ -113,5 +113,44 @@ describe('model choice', () => {
     expect(needsNllb('auto', 'en')).toBe(true)
     expect(needsNllb('en', 'en')).toBe(false)
     expect(NLLB_MODEL.id).toContain('nllb')
+  })
+})
+
+describe('old saves are removed', () => {
+  beforeEach(async () => { await resumeStore.clear() })
+  const key = (i: number) => resumeKey({ ...base, name: `film${i}.mkv` })
+  it('only the most recent ones are kept, never the one being saved', async () => {
+    for (let i = 0; i < KEEP + 5; i++) await resumeStore.put(rec({ key: key(i), savedAt: 1000 + i }))
+    expect(await prune(KEEP)).toBe(true)
+    expect(await resumeStore.get(key(4))).toBeNull()
+    expect(await resumeStore.get(key(5))).not.toBeNull()
+    expect(await resumeStore.get(key(KEEP + 4))).not.toBeNull()
+    // the one being saved stays even when it is the oldest
+    expect(await prune(3, key(5))).toBe(true)
+    expect(await resumeStore.get(key(5))).not.toBeNull()
+    expect(await resumeStore.get(key(KEEP + 4))).not.toBeNull()
+    expect(await resumeStore.get(key(KEEP + 3))).not.toBeNull()
+    expect(await resumeStore.get(key(KEEP + 2))).toBeNull()
+    expect(await prune(3, key(5))).toBe(false) // nothing left to remove
+  })
+})
+
+describe('storage full', () => {
+  beforeEach(async () => { await resumeStore.clear() })
+  it('makes room from the oldest saves and saves again', async () => {
+    for (let i = 0; i < 10; i++) await resumeStore.put(rec({ key: `old${i}`, savedAt: i }))
+    const real = IDBObjectStore.prototype.put
+    const spy = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementationOnce(() => { throw new DOMException('full', 'QuotaExceededError') })
+    expect(await resumeStore.put(rec({ key: 'new', savedAt: 99 }))).toBe(true)
+    spy.mockRestore()
+    expect(IDBObjectStore.prototype.put).toBe(real)
+    expect(await resumeStore.get('new')).not.toBeNull()
+    expect(await resumeStore.get('old9')).not.toBeNull()
+    expect(await resumeStore.get('old0')).toBeNull()
+  })
+  it('says it failed when nothing can be removed', async () => {
+    const spy = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError') })
+    expect(await resumeStore.put(rec({ key: 'alone' }))).toBe(false)
+    spy.mockRestore()
   })
 })
