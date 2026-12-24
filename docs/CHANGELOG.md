@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- **Chinese and Japanese loops:** when Whisper repeats a phrase over and over in Chinese or Japanese (written without spaces), the repeats are now collapsed and the line is flagged, as they already were in other languages. Laughter such as 哈哈哈 is left alone.
+- **Download names** of an opened subtitle file drop only a language tag ("Film.eng.srt" → "Film.it.srt"); "Film.WEB.srt" used to lose "WEB".
+- **Saving can fail:** if the browser will not store the progress (storage full, private window), the page now says so once, so the subtitles can be downloaded before the tab is closed. Before, the failure was silent.
 - **Bug fixes** (found with new property tests over thousands of random inputs, `tests/fuzz.test.ts`, and a read-through):
   - a blank line typed inside a subtitle cut the rest of it from the saved SRT/VTT (and from the player); "-->" in a subtitle broke the file. Blank lines are now dropped and the arrow becomes "→"; empty subtitles are left out of files;
   - auto timing could, in rare cases where several lines snap onto the same speech, put a subtitle before or over the previous one; repairing overlaps after two lines were given the same start left them overlapping;

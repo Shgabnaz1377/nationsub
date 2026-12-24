@@ -7,6 +7,7 @@
  *  - the same phrase where the VAD did hear speech is kept but flagged (someone may really say "thanks for watching");
  *  - a cue that is mostly repetition is flagged (the check Whisper itself does with the gzip compression ratio).
  */
+import { isCjkText } from './units'
 import { normalizeForScoring } from './persianNormalize'
 
 /** Lines that are subtitle credits or channel outros, never film dialogue. Normalised (see persianNormalize.ts). */
@@ -64,6 +65,8 @@ export type Verdict = { action: 'keep' } | { action: 'flag'; reason: 'filler' | 
 export function judgeCue(text: string, speech: boolean | null): Verdict {
   if (isFillerLine(text)) return speech === false ? { action: 'drop', reason: 'filler' } : { action: 'flag', reason: 'filler' }
   const n = normalizeForScoring(text).replace(/ /g, '')
-  if (n.length >= REPETITION_LIMIT.minChars && repetition(text) >= REPETITION_LIMIT.score) return { action: 'flag', reason: 'repetitive' }
+  // a Chinese or Japanese character carries about what 2–3 Latin letters do: the length bar is lower
+  const minChars = isCjkText(text) ? REPETITION_LIMIT.minChars / 2 : REPETITION_LIMIT.minChars
+  if (n.length >= minChars && repetition(text) >= REPETITION_LIMIT.score) return { action: 'flag', reason: 'repetitive' }
   return { action: 'keep' }
 }

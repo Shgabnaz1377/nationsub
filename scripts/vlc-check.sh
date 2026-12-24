@@ -23,19 +23,23 @@ edges() {
 # expected: on at 1, 4, 7, 10; off at 3.5, 6.5, 9.5 (the last one lasts to the end of the video)
 want="on 1 off 3.5 on 4 off 6.5 on 7 off 9.5 on 10"
 for s in en.srt en.vtt en-note.vtt fa.srt fa.vtt; do
-  # VLC's transcode, on a busy machine, now and then shows a subtitle late (seen: 0.76 s once in CI, never twice
-  # in a row). A wrong time in the file is late every time, so a late run is tried once more.
-  ok=0
-  for try in 1 2; do
+  # VLC's transcode, on a busy machine, shows a subtitle late now and then, a different one each run (seen up to
+  # 0.76 s in CI), while the ends are exact to a frame. A wrong time in the file is late in EVERY run. So up to
+  # 3 runs are made and each edge keeps its best (least late) time; it must be within 0.35 s.
+  best=""
+  for try in 1 2 3; do
     render "$s"
     got=$(edges "$s" | tr '\n' ' ')
-    if awk -v w="$want" -v g="$got" 'BEGIN{n=split(w,W," "); m=split(g,G," "); if(n!=m) exit 1; for(i=1;i<=n;i+=2){ if(W[i]!=G[i]) exit 1; d=G[i+1]-W[i+1]; if(d<-0.05||d>0.35) exit 1 } }'; then ok=1; break; fi
-    echo "late or missing on try $try: $got"
+    best=$(awk -v b="$best" -v g="$got" -v w="$want" 'BEGIN{n=split(w,W," "); m=split(g,G," "); k=split(b,B," ");
+      if(m!=n){print (k==n?b:g); exit}  # a run with a missing or extra edge does not count
+      out=""; for(i=1;i<=n;i+=2){ v=G[i+1]; if(k==n && (B[i+1]-W[i+1])^2 < (v-W[i+1])^2) v=B[i+1]; out=out G[i] " " v " " } print out }')
+    if awk -v w="$want" -v g="$best" 'BEGIN{n=split(w,W," "); m=split(g,G," "); if(n!=m) exit 1; for(i=1;i<=n;i+=2){ if(W[i]!=G[i]) exit 1; d=G[i+1]-W[i+1]; if(d<-0.05||d>0.35) exit 1 } }'; then break; fi
+    echo "  $s run $try: $got"
   done
-  if [ $ok = 1 ]; then
-    echo "PASS $s timing: $got"
+  if awk -v w="$want" -v g="$best" 'BEGIN{n=split(w,W," "); m=split(g,G," "); if(n!=m) exit 1; for(i=1;i<=n;i+=2){ if(W[i]!=G[i]) exit 1; d=G[i+1]-W[i+1]; if(d<-0.05||d>0.35) exit 1 } }'; then
+    echo "PASS $s timing (best of the runs): $best"
   else
-    echo "FAIL $s timing: got [$got] want [$want]"; fail=1
+    echo "FAIL $s timing: best [$best] want [$want]"; fail=1
   fi
 done
 render fa-no-marks.srt

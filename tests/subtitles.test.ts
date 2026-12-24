@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { PDF, RLE, downloadName, formatTimestamp, parseSubtitles, rtlLines, toSrt, toVtt } from '../src/lib/subtitles'
+import { PDF, RLE, downloadName, formatTimestamp, parseSubtitles, subtitleBaseName, rtlLines, toSrt, toVtt } from '../src/lib/subtitles'
 import type { Cue } from '../src/lib/segments'
 
 const cues: Cue[] = [
@@ -80,5 +80,20 @@ describe('cue text that would break a file', () => {
   })
   it('numbers the cues of the file without gaps', () => {
     expect(toSrt(cues)).toMatch(/^1\n[\s\S]*\n\n2\n[\s\S]*\n\n3\n00:00:07,000/)
+  })
+})
+
+describe('subtitleBaseName', () => {
+  const isLang = (c: string) => ['en', 'fa', 'it', 'pt'].includes(c)
+  it('takes a language tag off', () => {
+    expect(subtitleBaseName('Film.fa.srt', isLang)).toBe('Film')
+    expect(subtitleBaseName('Film.eng.srt', isLang)).toBe('Film')
+    expect(subtitleBaseName('Film.pt-BR.vtt', isLang)).toBe('Film')
+    expect(subtitleBaseName('Film.per.ass', isLang)).toBe('Film')
+  })
+  it('keeps the rest of the name', () => {
+    expect(subtitleBaseName('Film.2020.WEB.srt', isLang)).toBe('Film.2020.WEB')
+    expect(subtitleBaseName('Film.HDR.srt', isLang)).toBe('Film.HDR')
+    expect(subtitleBaseName('Film.srt', isLang)).toBe('Film')
   })
 })
