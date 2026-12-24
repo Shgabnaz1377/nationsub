@@ -168,3 +168,25 @@ describe('parseSubtitles', () => {
     expect(parseTimestamp('abc')).toBeNull()
   })
 })
+
+describe('Persian search finds the word however it was typed', () => {
+  const texts = ['من میخواهم بروم', 'من می خواهم بروم', 'من می‌خواهم بروم', 'علي آمد', 'كتاب']
+  it('with or without a space or a non-joiner, Arabic or Persian yeh and kaf', () => {
+    expect(countMatches(texts, 'می‌خواهم')).toBe(3)
+    expect(countMatches(texts, 'میخواهم')).toBe(2) // the invisible non-joiner may be there or not; a space is visible
+    expect(countMatches(texts, 'می خواهم')).toBe(3)
+    expect(countMatches(texts, 'علی')).toBe(1)
+    expect(countMatches(texts, 'کتاب')).toBe(1)
+  })
+  it('replace writes the replacement as typed', () => {
+    expect(replaceAll('علي و علی', 'علی', 'رضا')).toBe('رضا و رضا')
+    expect(replaceAll('می خواهم', 'می‌خواهم', 'می‌روم')).toBe('می‌روم')
+  })
+  it('whole word still stops at a non-joiner and at other letters', () => {
+    expect(countMatches(['علیرضا', 'علی رضا'], 'علی', { wholeWord: true })).toBe(1)
+    expect(countMatches(['می‌خواهم'], 'می', { wholeWord: true })).toBe(0)
+  })
+  it('Latin searches are unchanged', () => {
+    expect(countMatches(['a.b', 'axb'], 'a.b')).toBe(1)
+  })
+})
