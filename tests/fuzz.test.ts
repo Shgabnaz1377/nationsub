@@ -71,6 +71,21 @@ describe('files on random input', () => {
       }
     }
   })
+  it('the same SRT with the blank lines between cues lost reads back to the same cues', () => {
+    seed = 11
+    for (let k = 0; k < 1000; k++) {
+      let t = 0
+      const cues: Cue[] = Array.from({ length: 1 + Math.floor(rnd() * 6) }, (_, i) => {
+        const s = (t += rnd() * 4 + 0.01)
+        t += rnd() * 3 + 0.01
+        return { id: i + 1, start: Math.round(s * 1000) / 1000, end: Math.round(t * 1000) / 1000, text: rnd() < 0.2 ? text() + '\n' + text() : text() }
+      })
+      const squashed = toSrt(cues).replace(/\n\n(?=\d+\n)/g, '\n')
+      const back = parseSubtitles(squashed)
+      expect(back.skipped).toBe(0)
+      expect(back.cues.map((c) => [c.start, c.end, c.text]), squashed).toEqual(cues.map((c) => [c.start, c.end, c.text]))
+    }
+  })
 })
 
 describe('buildCues edge cases found by the random tests', () => {

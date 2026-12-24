@@ -800,12 +800,12 @@ function seek(c: Cue) {
 }
 function onTime() { currentTime.value = video.value?.currentTime ?? 0 }
 function isActive(c: Cue) { return currentTime.value >= c.start && currentTime.value < c.end }
-function editTime(c: Cue, field: 'start' | 'end', ev: Event) {
+function editTime(c: Cue, field: 'start' | 'end', ev: Event, record = true) {
   const input = ev.target as HTMLInputElement
   const v = parseClock(input.value)
   // not a time, or an end at or before the start (a cue of 1 ms that is never seen): not taken
   if (v === null || (field === 'end' && v <= c.start)) { input.value = cueClock(c[field]); return }
-  remember()
+  if (record) remember()
   // a start moved past the end takes the end along (the cue keeps its length)
   if (field === 'start' && v >= c.end) c.end = Math.round((v + (c.end - c.start)) * 1000) / 1000
   c[field] = v
@@ -818,8 +818,13 @@ function nudgeTime(c: Cue, field: 'start' | 'end', ev: KeyboardEvent, dir: 1 | -
   const input = ev.target as HTMLInputElement
   const now = parseClock(input.value) ?? c[field]
   input.value = cueClock(Math.max(0, Math.round((now + dir * (ev.shiftKey ? 1 : 0.1)) * 1000) / 1000))
-  editTime(c, field, ev)
+  // a run of presses on the same box (a key held down) is one Undo step
+  const at = performance.now()
+  const same = lastNudge && lastNudge.id === c.id && lastNudge.field === field && at - lastNudge.at < 1500
+  lastNudge = { id: c.id, field, at }
+  editTime(c, field, ev, !same)
 }
+let lastNudge: { id: number; field: 'start' | 'end'; at: number } | null = null
 /** the browser would not store the progress: say so once, so the subtitles are downloaded before the tab closes */
 function onSaveError() { error.value = t('saveFailed') }
 function fixOverlaps() {

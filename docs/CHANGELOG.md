@@ -3,7 +3,7 @@
 ## Unreleased
 - **Saves no longer pile up:** every film and subtitle file ever opened stayed in the browser's storage until it ran out, and then nothing could be saved. Now the 40 most recent saves are kept, and when the storage is full the oldest ones make room for the film being worked on.
 - **Find in Persian** finds a word however it was typed: «می‌خواهم» or «می خواهم» in the search also finds «میخواهم», the invisible zero-width non-joiner never stops a match, and Arabic ي/ك match Persian ی/ک. Replace writes the replacement as typed.
-- **Time boxes:** Up and Down move a start or end by 0.1 s (1 s with Shift), as the number boxes did before they became clocks.
+- **Time boxes:** Up and Down move a start or end by 0.1 s (1 s with Shift), as the number boxes did before they became clocks. A run of presses (a key held down) is one Undo step.
 - **Times like 00:00:01:500** (milliseconds after a colon, written by some tools) are read instead of the cue being skipped.
 - **Subtitle files without blank lines between cues** (a common fault in files from the web) used to open as one cue holding the next cues' numbers and times as text. Every "start --> end" line now starts its own cue.
 - **Times read as a clock:** the start and end boxes show 1:14:57.5 instead of 4497.5 seconds, so a cue far into a film is easy to find and check. They take a clock (1:14:57.5, 74:57,5), plain seconds as before (4497.5), and Persian or Arabic digits (۱:۱۵٫۵). Anything else is put back.

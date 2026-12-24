@@ -179,8 +179,9 @@ test('typing a time: an end before the start is not taken, a start past the end 
   await expect(start).toHaveValue('0:08.6')
   await start.press('Shift+ArrowDown')
   await expect(start).toHaveValue('0:07.6')
+  // presses in a row are one Undo step
   await T(page, 'undo').click()
-  await expect(start).toHaveValue('0:08.6')
+  await expect(start).toHaveValue('0:08.5')
 })
 
 test('Fix line breaks re-wraps lines that are too long, flags what still is, and Undo brings them back', async ({ page }) => {
