@@ -272,6 +272,12 @@ test('Quality: Better by default for Persian and auto-detect, with the hint on B
   // Persian: Better again
   await page.getByTestId('spoken').selectOption('fa')
   await expect(quality).toHaveValue('better')
+  // this test browser has no WebGPU: the page says what the WebGPU model was measured to give for Persian
+  await expect(page.getByTestId('webgpu-gain')).toContainText('about 7% of the letters wrong in فارسی, against 19% here')
+  await page.getByTestId('spoken').selectOption('en')
+  await quality.selectOption('better')
+  await expect(page.getByTestId('webgpu-gain')).toHaveCount(0)
+  await page.getByTestId('spoken').selectOption('fa')
   // once she chooses by hand, the choice is left alone
   await quality.selectOption('fast')
   await page.getByTestId('spoken').selectOption('en')

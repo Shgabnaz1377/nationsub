@@ -18,6 +18,7 @@ import { SubtitleJob, type Progress, type Tracks } from './lib/job'
 import { resumeKey, resumeStore, type ResumeRecord } from './lib/resumeStore'
 import { HOP_S, windowCount } from './lib/windows'
 import { applyMap, scaleOf, shiftCues, syncLine, type SyncPoint } from './lib/sync'
+import { webgpuGain } from './lib/accuracy'
 import { decodeText } from './lib/decode'
 import { cueChecks } from './lib/checks'
 import { maxCpsFor, readingChars, retimeCues } from './lib/timing'
@@ -46,6 +47,7 @@ let qualityPicked = false
 const pickQuality = () => { qualityPicked = true }
 watch(spoken, (s) => { if (!qualityPicked) quality.value = defaultQuality(s) })
 const recommendBetter = computed(() => spoken.value === 'auto' || !fastIsFine(spoken.value))
+const gpuGain = computed(() => (spoken.value === 'auto' ? null : webgpuGain(spoken.value)))
 const error = ref('')
 const notice = ref('')
 const device = ref<'webgpu' | 'wasm' | ''>('')
@@ -1123,6 +1125,7 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
         <small v-if="recommendBetter" class="hint" data-test="better-hint">{{ spoken === 'fa' || spoken === 'auto' ? t('betterHint') : t('betterHintLang', { l: getLanguage(spoken).native }) }}</small>
         <small v-if="spoken !== 'auto' && veryWeak(spoken)" class="hint warn" data-test="weak-language">{{ t('weakLanguage', { l: getLanguage(spoken).native }) }}</small>
         <small v-if="quality === 'better' && choice.id.includes('large')" class="hint" data-test="large-hint">{{ t('betterLarge') }}</small>
+        <small v-if="quality === 'better' && !choice.id.includes('large') && gpuGain" class="hint" data-test="webgpu-gain">{{ t('webgpuGain', { l: getLanguage(spoken).native, gpu: gpuGain.webgpu, here: gpuGain.here }) }}</small>
         <details class="tips" :open="notesOpen" @toggle="notesOpen = ($event.target as HTMLDetailsElement).open">
           <summary class="hint">ℹ️ {{ t('tipsShort') }}</summary>
           <small class="hint">{{ t('laptop') }}</small>
