@@ -188,10 +188,26 @@ export function buildCues(chunks: RawChunk[], options: Partial<SegmentOptions> =
     if (p.end - p.start > o.maxDuration) p.end = p.start + o.maxDuration
   })
 
-  // 5. Wrap and number.
-  return merged.map((p, i) => ({
+  // 5. Round to milliseconds. Two chunks that start less than 1 ms apart would give a cue of no length,
+  // never shown: its words go to the cue before it (or after it, for the first).
+  const timed: Piece[] = []
+  for (const p of merged) {
+    // rounding may put a start 1 ms before the previous end: it starts at that end
+    const prevEnd = timed.length ? timed[timed.length - 1]!.end : -Infinity
+    const q = { start: Math.max(round3(p.start), prevEnd), end: round3(p.end), text: p.text }
+    if (q.end > q.start) timed.push(q)
+    else if (timed.length) timed[timed.length - 1]!.text = joinPair(timed[timed.length - 1]!.text, q.text)
+    else timed.push({ ...q, end: q.start + 0.001, carry: true } as Piece)
+  }
+  for (let i = 0; i + 1 < timed.length; i++) {
+    const p = timed[i]! as Piece & { carry?: boolean }
+    if (p.carry) { timed[i + 1]!.text = joinPair(p.text, timed[i + 1]!.text); timed[i + 1]!.start = p.start; timed.splice(i, 1); i-- }
+  }
+
+  // 6. Wrap and number.
+  return timed.map((p, i) => ({
     id: i + 1,
-    start: round3(p.start),
+    start: p.start,
     end: round3(p.end),
     text: wrapText(p.text, o.maxLineChars, o.maxLines),
   }))

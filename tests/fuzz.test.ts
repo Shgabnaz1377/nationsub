@@ -72,3 +72,21 @@ describe('files on random input', () => {
     }
   })
 })
+
+describe('buildCues edge cases found by the random tests', () => {
+  it('two chunks that start less than 1 ms apart give one cue, not one of no length', () => {
+    const cues = buildCues([
+      { text: 'first words', timestamp: [20.91676, null] },
+      { text: 'second words', timestamp: [20.91721, 26.8] },
+    ])
+    inOrder(cues)
+    expect(cues.map((c) => c.text).join(' ')).toContain('first words')
+    expect(cues.map((c) => c.text).join(' ')).toContain('second words')
+  })
+  it('rounding to milliseconds never makes a cue start before the previous one ends', () => {
+    inOrder(buildCues([
+      { text: 'a long first line of words here', timestamp: [17.0855, 18.4235] },
+      { text: 'and the next line', timestamp: [18.42349, 24.6] },
+    ]))
+  })
+})
