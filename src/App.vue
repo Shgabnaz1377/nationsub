@@ -801,10 +801,14 @@ function seek(c: Cue) {
 function onTime() { currentTime.value = video.value?.currentTime ?? 0 }
 function isActive(c: Cue) { return currentTime.value >= c.start && currentTime.value < c.end }
 function editTime(c: Cue, field: 'start' | 'end', ev: Event) {
-  const v = parseFloat((ev.target as HTMLInputElement).value)
-  if (!Number.isFinite(v) || v < 0) return
+  const input = ev.target as HTMLInputElement
+  const v = Math.round(parseFloat(input.value) * 1000) / 1000
+  // an end at or before the start would leave a cue of 1 ms that is never seen: not taken
+  if (!Number.isFinite(v) || v < 0 || (field === 'end' && v <= c.start)) { input.value = String(c[field]); return }
   remember()
-  c[field] = Math.round(v * 1000) / 1000
+  // a start moved past the end takes the end along (the cue keeps its length)
+  if (field === 'start' && v >= c.end) c.end = Math.round((v + (c.end - c.start)) * 1000) / 1000
+  c[field] = v
   fixOverlaps()
 }
 function fixOverlaps() {

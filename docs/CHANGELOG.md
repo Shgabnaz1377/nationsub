@@ -7,7 +7,8 @@
   - translations from Chinese and Japanese were cut short: a line without spaces counted as one word, so its translation was capped at about 6 words;
   - opening a Persian (or any non-Latin) subtitle file while another language was still chosen from the last film kept that language;
   - times read from a file could come back as 2.3890000000000002 instead of 2.389;
-  - shifting the timing back past 0:00 shrank the first subtitles to 1 ms, so they vanished; now they keep their length and follow one another.
+  - shifting the timing back past 0:00 (or a two-point sync) shrank the first subtitles to 1 ms, so they vanished; now they keep their length and follow one another;
+  - typing an end time before the start left a 1 ms subtitle; it is now not taken. A start typed past the end takes the end along.
 - **Faster editor with long films:** typing in a 1,500-line list took about 90 ms a key, now about 30; opening a 6,000-line file 2.3 s, now 0.9 s.
 - **Tajik uses whisper-small even with WebGPU:** measured, whisper-large-v3-turbo gets 101% of the letters wrong in Tajik, whisper-small 26%. The accuracy tables were measured again with the app's own decoding settings (`docs/eval/accuracy.md`; Fast loops less, e.g. Persian WER 92% instead of 171%; Hindi without WebGPU is 66%, not usable, and 14% with it). The WebGPU hint no longer shows where *Better* is already good without WebGPU.
 - **Measured Better with WebGPU** (whisper-large-v3-turbo, as the app runs it) in all 29 languages (`docs/eval/accuracy.md`). Persian: 7% of the letters wrong, against 19% without WebGPU; Hindi 14% against 49%; Chinese 9% against 20%. Bengali, Pashto and Tajik stay not usable. When *Better* runs without WebGPU for a language where the WebGPU model makes at most half the errors, the page now shows both numbers. The Accuracy lab now decodes with the app's own settings.

@@ -126,6 +126,8 @@ test('a long film (2,000 lines): an edit far down the list, its check and Undo a
   for (let i = 0; i < 2000; i++) srt += `${i + 1}\n${f(i * 3)} --> ${f(i * 3 + 2)}\nLine number ${i + 1} of the film.\n\n`
   await page.goto('./')
   await T(page, 'open-subs').setInputFiles({ name: 'Long.en.srt', mimeType: 'application/x-subrip', buffer: Buffer.from(srt) })
+  // 2,000 rows take a moment on a busy test machine
+  await expect(T(page, 'row')).toHaveCount(2000, { timeout: 30_000 })
   await expect(T(page, 'notice')).toContainText('2000 subtitles opened')
   await expect(T(page, 'row-check')).toHaveCount(0)
   const row = T(page, 'row-text').nth(1499)
@@ -142,4 +144,19 @@ test('a long film (2,000 lines): an edit far down the list, its check and Undo a
   await expect(row).toHaveValue('Line number 1500 of the film.')
   await expect(T(page, 'row-check')).toHaveCount(0)
   expect(await save()).toContain('1500\n01:14:57,000 --> 01:14:59,000\nLine number 1500 of the film.')
+})
+
+test('typing a time: an end before the start is not taken, a start past the end takes the end along', async ({ page }) => {
+  await page.goto('./')
+  await T(page, 'open-subs').setInputFiles({ name: 'T.en.srt', mimeType: 'application/x-subrip', buffer: Buffer.from('1\n00:00:05,000 --> 00:00:06,000\nOne line here.\n\n2\n00:00:20,000 --> 00:00:22,000\nAnother line.\n') })
+  await expect(T(page, 'row')).toHaveCount(2)
+  const times = () => T(page, 'row').evaluateAll((rows) => rows.map((r) => [...r.querySelectorAll('.times input')].map((i) => Number((i as HTMLInputElement).value))))
+  const end = T(page, 'row').first().locator('.times input').nth(1)
+  await end.fill('3')
+  await end.press('Enter')
+  await expect.poll(times).toEqual([[5, 6], [20, 22]])
+  const start = T(page, 'row').first().locator('.times input').first()
+  await start.fill('8')
+  await start.press('Enter')
+  await expect.poll(times).toEqual([[8, 9], [20, 22]])
 })

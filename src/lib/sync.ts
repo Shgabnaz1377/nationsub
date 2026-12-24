@@ -42,11 +42,13 @@ export function syncLine(a: SyncPoint, b: SyncPoint): ((t: number) => number) | 
   return (t) => a.now + (t - a.was) * scale
 }
 
-/** Re-time every cue with `map` (start and end), never below 0, never shorter than 1 ms. */
+/** Re-time every cue with `map` (start and end), never below 0; a cue mapped before 0:00 keeps its length. */
 export function applyMap<T extends Timed>(cues: T[], map: (t: number) => number): void {
   for (const c of cues) {
     const s = r3(Math.max(0, map(c.start)))
-    c.end = r3(Math.max(s + 0.001, map(c.end)))
+    const e = map(c.end)
+    // mapped wholly before 0:00: keep the mapped length instead of 1 ms (see shiftCues)
+    c.end = r3(e > s + 0.001 ? e : s + Math.max(0.001, e - map(c.start)))
     c.start = s
   }
 }
