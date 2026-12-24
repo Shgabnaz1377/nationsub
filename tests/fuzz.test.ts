@@ -72,3 +72,12 @@ describe('files on random input', () => {
     }
   })
 })
+
+describe('buildCues edge cases found by the random tests', () => {
+  // the exact Whisper chunks (times, text lengths) the random tests found; this failed before the fix
+  // (the rounding case is covered by the random tests above)
+  const chunks = (list: Array<[number, number | null, number]>) => list.map(([a, b, n]) => ({ text: 'word '.repeat(Math.ceil(n / 5)).trim(), timestamp: [a, b] as [number, number | null] }))
+  it('two chunks that start less than 1 ms apart give no cue of no length', () => {
+    inOrder(buildCues(chunks([[17.479889745581843, null, 73], [21.552833314776805, 32.07183576639361, 27], [13.185510809154021, 12.82559153643697, 80], [18.091958611315096, 19.390108577436816, 13], [26.016201519414878, 31.14834686869213, 45], [20.91721325689797, 26.78688116575912, 45], [19.771360573252366, 18.61454066830433, 5], [14.31964384593053, null, 91], [22.245070851522065, 24.48270794939376, 30], [20.916759823875857, 25.114894117561587, 107]])))
+  })
+})
