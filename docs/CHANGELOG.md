@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **"1 subtitle", not "1 subtitles":** counts of one read correctly in English and Italian (opened, translated, retimed, re-wrapped, replaced, skipped, AI lines).
 - **Saves no longer pile up:** every film and subtitle file ever opened stayed in the browser's storage until it ran out, and then nothing could be saved. Now the 40 most recent saves are kept, and when the storage is full the oldest ones make room for the film being worked on.
 - **Find in Persian** finds a word however it was typed: «می‌خواهم» or «می خواهم» in the search also finds «میخواهم», the invisible zero-width non-joiner never stops a match, and Arabic ي/ك match Persian ی/ک. Replace writes the replacement as typed.
 - **Time boxes:** Up and Down move a start or end by 0.1 s (1 s with Shift), as the number boxes did before they became clocks. A run of presses (a key held down) is one Undo step.

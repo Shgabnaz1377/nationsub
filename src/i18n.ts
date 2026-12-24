@@ -211,7 +211,9 @@ export function setUiLang(code: string) {
 }
 
 export function translate(lang: string, key: string, vars: Record<string, string | number> = {}): string {
-  const s = UI_STRINGS[lang]?.[key] ?? UI_STRINGS.en![key] ?? key
+  // "1 subtitle", not "1 subtitles": a `key_one` string, where the language has one, is used when n is 1
+  const one = vars.n === 1 ? (UI_STRINGS[lang]?.[key + '_one'] ?? (lang === 'en' || !UI_STRINGS[lang]?.[key] ? UI_STRINGS.en![key + '_one'] : undefined)) : undefined
+  const s = one ?? UI_STRINGS[lang]?.[key] ?? UI_STRINGS.en![key] ?? key
   return s.replace(/\{(\w+)\}/g, (_, k: string) => String(vars[k] ?? ''))
 }
 
