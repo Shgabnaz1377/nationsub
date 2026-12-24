@@ -35,7 +35,7 @@ async function run(page: Page, file: string, range?: [string, string], duration 
   await expect(T(page, 'new-file').or(T(page, 'error'))).toBeVisible({ timeout: 90_000 })
 }
 const log = (page: Page) => page.evaluate(() => window.__mockLog ?? [])
-const starts = (page: Page) => T(page, 'row').locator('input').evaluateAll((els) => els.map((e) => Number((e as HTMLInputElement).value)).filter((_, i) => i % 2 === 0))
+const starts = (page: Page) => T(page, 'row').locator('input').evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value.split(':').reduce((a, x) => a * 60 + Number(x), 0)).filter((_, i) => i % 2 === 0))
 
 for (const [name, file] of [['mp4 (AAC)', 'film.mp4'], ['mkv (Opus)', 'film.mkv']] as const) {
   test.describe(name, () => {

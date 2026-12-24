@@ -20,7 +20,7 @@ async function run(page: Page, spoken = 'en', target = 'en') {
   await expect(T(page, 'new-file')).toBeVisible({ timeout: 30_000 })
 }
 const texts = (page: Page) => T(page, 'row-text').evaluateAll((els) => els.map((e) => (e as HTMLTextAreaElement).value))
-const times = (page: Page) => T(page, 'row').evaluateAll((els) => els.map((e) => Array.from(e.querySelectorAll('input')).map((i) => Number((i as HTMLInputElement).value))))
+const times = (page: Page) => T(page, 'row').evaluateAll((els) => els.map((e) => Array.from(e.querySelectorAll('input')).map((i) => (i as HTMLInputElement).value.split(':').reduce((a, x) => a * 60 + Number(x), 0))))
 
 test('split, merge, add, delete, and undo/redo of each (buttons and Ctrl+Z)', async ({ page }) => {
   const errors: string[] = []
