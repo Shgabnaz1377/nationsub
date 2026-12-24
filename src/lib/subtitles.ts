@@ -177,16 +177,29 @@ export function parseSubtitles(input: string): { cues: Cue[]; skipped: number } 
       if (!/^(WEBVTT|NOTE|STYLE|REGION)\b/.test(lines[0]!.trim()) && !/^\d+$/.test(lines.join('').trim())) skipped++
       continue
     }
-    const [a, rest] = lines[first]!.split('-->')
-    const start = parseTimestamp(a ?? '')
-    const end = parseTimestamp((rest ?? '').trim().split(/\s+/)[0] ?? '')
-    if (start === null || end === null || end <= start) { skipped++; continue }
-    const body = lines
-      .slice(first + 1)
-      .map((l) => l.replace(TAGS, '').replace(MARKS, '').trim())
-      .filter(Boolean)
-      .join('\n')
-    cues.push({ id: 0, start, end, text: body })
+    // Files saved without the blank line between cues ("Hello\n2\n00:00:03,000 --> …") would put the next cue's
+    // number and times into this cue's text: every valid "start --> end" line starts a cue of its own, and a bare
+    // number just before it is that cue's number.
+    const timing = (l: string) => {
+      if (!l.includes('-->')) return null
+      const [a, rest] = l.split('-->')
+      const start = parseTimestamp(a ?? '')
+      const end = parseTimestamp((rest ?? '').trim().split(/\s+/)[0] ?? '')
+      return start === null || end === null ? null : { start, end }
+    }
+    const starts = lines.map((l, i) => (i === first || timing(l) ? i : -1)).filter((i) => i >= 0)
+    starts.forEach((at, k) => {
+      const next = starts[k + 1] ?? lines.length
+      const t = timing(lines[at]!)
+      if (!t || t.end <= t.start) { skipped++; return }
+      let bodyLines = lines.slice(at + 1, next)
+      if (next < lines.length && bodyLines.length && /^\s*\d+\s*$/.test(bodyLines[bodyLines.length - 1]!)) bodyLines = bodyLines.slice(0, -1)
+      const body = bodyLines
+        .map((l) => l.replace(TAGS, '').replace(MARKS, '').trim())
+        .filter(Boolean)
+        .join('\n')
+      cues.push({ id: 0, start: t.start, end: t.end, text: body })
+    })
   }
   cues.sort((x, y) => x.start - y.start)
   cues.forEach((c, i) => (c.id = i + 1))
