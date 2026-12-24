@@ -1,3 +1,4 @@
+import { units } from './units'
 import { collapseRepeats } from './cleanup'
 import { applyGlossary } from './glossary'
 import { splitSentences } from './sentences'
@@ -22,12 +23,13 @@ export function planTranslation(texts: string[], fromLang: string): TranslationP
 /**
  * Translators sometimes run away: a counting scene "one two three..." turns into a long
  * enumeration, or a phrase loops. The output of one piece may never be much longer than its
- * source, and loops are collapsed. Words, not tokens, so it works for every language pair.
+ * source, and loops are collapsed. Words (characters in Chinese and Japanese), not tokens, so it works for every language pair.
  */
 export function sanitizeTranslation(source: string, output: string): string {
   const text = collapseRepeats(output.trim())
   const words = text.split(/\s+/).filter(Boolean)
-  const srcWords = source.split(/\s+/).filter(Boolean).length
+  // Chinese and Japanese have no spaces: count their characters, or a whole line counts as one word
+  const srcWords = units(source).length
   const limit = Math.ceil(srcWords * 2.5) + 3
   return words.length > limit ? words.slice(0, limit).join(' ') : text
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { LANGUAGES, getLanguage, guessTextLanguage, isRtl, matchBrowserLanguage, scriptShare, toNllb, toWhisper } from '../src/lib/languages'
+import { LANGUAGES, getLanguage, guessTextLanguage, isRtl, matchBrowserLanguage, scriptShare, toNllb, toWhisper, importLanguage } from '../src/lib/languages'
 
 describe('language codes', () => {
   it('maps to NLLB codes', () => {
@@ -75,5 +75,23 @@ describe('more languages (v1.9)', () => {
     expect(guessTextLanguage(['안녕하세요, 오늘 어떻게 지내세요?', '저는 잘 지내요, 감사합니다.'])).toBe('ko')
     expect(guessTextLanguage(['Bạn đang làm gì ở đây vậy?', 'Tôi đã nói với bạn rồi, đây không phải là xe của tôi.'])).toBe('vi')
     expect(guessTextLanguage(['আপনি কেমন আছেন আজকে?', 'আমি ভালো আছি, ধন্যবাদ।'])).toBe('bn')
+  })
+})
+
+describe('importLanguage', () => {
+  const fa = ['سلام، حال شما چطور است؟', 'امروز هوا خیلی خوب است.']
+  const en = ['Hello, how are you today?', 'The weather is very nice.']
+  it('keeps the chosen language when the file is in its alphabet', () => {
+    expect(importLanguage(en, 'it', null)).toBe('it')
+    expect(importLanguage(fa, 'ur', null)).toBe('ur')
+  })
+  it('a Persian file opened while English is still chosen is Persian', () => {
+    expect(importLanguage(fa, 'en', null)).toBe('fa')
+  })
+  it('auto-detect: the letters, then the last language, then English', () => {
+    expect(importLanguage(fa, 'auto', 'en')).toBe('fa')
+    expect(importLanguage(['ok'], 'auto', 'it')).toBe('it')
+    expect(importLanguage(['ok'], 'auto', null)).toBe('en')
+    expect(importLanguage(['ok'], 'de', null)).toBe('de')
   })
 })

@@ -168,3 +168,14 @@ export function guessTextLanguage(texts: string[]): string | null {
   }
   return bestScore >= 3 ? best : null
 }
+
+/**
+ * The language of an opened subtitle file: the one chosen in "Spoken language" when the file is written
+ * in that language's alphabet, else the one its letters show (a Persian file opened while English is
+ * still chosen from the last film is Persian), else the chosen one, the last one used, or English.
+ */
+export function importLanguage(texts: string[], chosen: string, last?: string | null): string {
+  const all = texts.join(' ')
+  if (chosen !== 'auto' && scriptShare(all, chosen) >= 0.5) return chosen
+  return guessTextLanguage(texts) ?? (chosen !== 'auto' ? chosen : (last ?? 'en'))
+}

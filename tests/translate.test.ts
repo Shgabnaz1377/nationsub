@@ -143,6 +143,11 @@ describe('sanitizeTranslation', () => {
     expect(sanitizeTranslation('میخوام برم', "I'm going to go.")).toBe("I'm going to go.")
     expect(sanitizeTranslation('', '')).toBe('')
   })
+  it('does not cut a translation from Chinese or Japanese (no spaces: the whole line is not one word)', () => {
+    const en = 'Hello, my name is Xiaoming, and the weather is very nice today.'
+    expect(sanitizeTranslation('你好我叫小明今天天气很好', en)).toBe(en)
+    expect(sanitizeTranslation('こんにちは、今日はとても良い天気ですね', 'Hello, the weather is really nice today, isn\'t it?')).toBe('Hello, the weather is really nice today, isn\'t it?')
+  })
   it('keeps one output per input piece, in order, when joining', () => {
     const plan = planTranslation(['الف. ب.', 'ج', ''], 'fa')
     const out = joinTranslation(plan, ['A.', 'B.', 'C'])

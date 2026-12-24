@@ -4,7 +4,7 @@ import '@fontsource/vazirmatn/400.css'
 import '@fontsource/vazirmatn/700.css'
 import Logo from './components/Logo.vue'
 import { t, uiLang, setUiLang, uiDir, UI_STRINGS } from './i18n'
-import { CORE_LANGUAGES, LANGUAGES, getLanguage, guessTextLanguage, isRtl } from './lib/languages'
+import { CORE_LANGUAGES, LANGUAGES, getLanguage, importLanguage, isRtl } from './lib/languages'
 import { AudioDecodeError } from './lib/audio'
 import { bestTranslatorAvailable, defaultQuality, fastIsFine, veryWeak, needsNllb, translatorChoice, translatorPlan, whisperChoice, type AvoidList, type DeviceCaps, type Quality, type Translator } from './lib/config'
 import { detectCaps } from './lib/device'
@@ -355,7 +355,7 @@ async function importSubs(f: File | undefined | null) {
   try { ({ text, encoding } = decodeText(new Uint8Array(await f.arrayBuffer()))) } catch (e) { fail(e); return }
   const { cues: parsed, skipped } = parseSubtitles(text)
   if (!parsed.length) { error.value = t('importNone', { f: f.name }); return }
-  const guess = spoken.value !== 'auto' ? spoken.value : (guessTextLanguage(parsed.map((c) => c.text)) ?? lastSpoken() ?? 'en')
+  const guess = importLanguage(parsed.map((c) => c.text), spoken.value, lastSpoken())
   // Persian typed on an Arabic keyboard, or saved as Windows-1256, has Arabic ي and ك: use the Persian letters
   if (guess === 'fa') for (const c of parsed) c.text = c.text.replace(/ي/g, 'ی').replace(/ك/g, 'ک')
   subsFile.value = f
