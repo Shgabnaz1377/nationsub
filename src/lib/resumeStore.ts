@@ -67,6 +67,28 @@ async function tx<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBReq
   }
 }
 
+/** saves kept: the most recent ones (one per film, range and language); older ones are removed once per visit */
+export const KEEP = 40
+/** when the storage is full, only this many are kept */
+const KEEP_WHEN_FULL = 5
+let pruned = false
+
+/**
+ * Remove all but the `keep` most recently saved records, never `spare` (the one being saved). Resolves true when
+ * something was removed. Without this, every film ever opened stayed in the browser until its storage ran out.
+ */
+export async function prune(keep: number, spare?: string): Promise<boolean> {
+  try {
+    const all = ((await tx('readonly', (s) => s.getAll())) as ResumeRecord[]).filter((r) => r.key !== spare)
+    all.sort((a, b) => (b.savedAt ?? 0) - (a.savedAt ?? 0))
+    const old = all.slice(Math.max(0, keep - (spare ? 1 : 0)))
+    for (const r of old) await tx('readwrite', (s) => s.delete(r.key))
+    return old.length > 0
+  } catch {
+    return false
+  }
+}
+
 /** All functions swallow storage failures (private mode, blocked storage): resume is a bonus. */
 export const resumeStore = {
   async get(key: string): Promise<ResumeRecord | null> {
@@ -81,10 +103,20 @@ export const resumeStore = {
     const data = JSON.parse(JSON.stringify(rec)) as ResumeRecord
     try {
       await tx('readwrite', (s) => s.put(data))
-      return true
     } catch {
-      return false
+      // the browser's storage for this site is full: make room from the oldest saves (never this one) and try once more
+      if (!(await prune(KEEP_WHEN_FULL, data.key))) return false
+      try {
+        await tx('readwrite', (s) => s.put(data))
+      } catch {
+        return false
+      }
     }
+    if (!pruned) {
+      pruned = true
+      void prune(KEEP, data.key)
+    }
+    return true
   },
   async delete(key: string): Promise<void> {
     try {
