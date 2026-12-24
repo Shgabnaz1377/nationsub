@@ -239,7 +239,7 @@ test('From/To: only that part is processed, progress and cue times respect it', 
   expect(log[0]).toBe(Math.floor(600 / 26))
   expect(log.at(-1)).toBe(Math.ceil(900 / 26) - 1)
   expect(await page.evaluate(() => window.__mockTranslateCalls)).toBeGreaterThan(5)
-  const starts = await page.getByTestId('row').locator('input').evaluateAll((els) => els.map((e) => Number((e as HTMLInputElement).value)).filter((_, i) => i % 2 === 0))
+  const starts = await page.getByTestId('row').locator('input').evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value.split(':').reduce((a, x) => a * 60 + Number(x), 0)).filter((_, i) => i % 2 === 0))
   expect(Math.min(...starts)).toBeGreaterThanOrEqual(600)
   expect(Math.max(...starts)).toBeLessThan(900)
   // translation ran in the second worker, alongside transcription

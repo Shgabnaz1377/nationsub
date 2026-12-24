@@ -104,7 +104,7 @@ test('Fix timing: removes the overlap and makes a short cue long enough to read,
   ].join('\n')
   await T(page, 'open-subs').setInputFiles({ name: 'Messy.en.srt', mimeType: 'application/x-subrip', buffer: Buffer.from(messy, 'utf8') })
   await expect(T(page, 'notice')).toContainText('3 subtitles opened')
-  const times = () => T(page, 'row').evaluateAll((rows) => rows.map((r) => [...r.querySelectorAll('.times input')].map((i) => Number((i as HTMLInputElement).value))))
+  const times = () => T(page, 'row').evaluateAll((rows) => rows.map((r) => [...r.querySelectorAll('.times input')].map((i) => (i as HTMLInputElement).value.split(':').reduce((a, x) => a * 60 + Number(x), 0))))
   await T(page, 'sync-tools').locator('summary').click()
   await T(page, 'fix-timing').click()
   await expect(T(page, 'sync-note')).toContainText('cues retimed')
@@ -140,6 +140,7 @@ test('a long film (2,000 lines): an edit far down the list, its check and Undo a
     return readFileSync((await dl.path())!, 'utf8')
   }
   expect(await save()).toContain('1500\n01:14:57,000 --> 01:14:59,000\nThis line is now much too long')
+  await expect(T(page, 'row').nth(1499).locator('.times input').first()).toHaveValue('1:14:57') // not 4497
   await T(page, 'undo').click()
   await expect(row).toHaveValue('Line number 1500 of the film.')
   await expect(T(page, 'row-check')).toHaveCount(0)
@@ -150,7 +151,7 @@ test('typing a time: an end before the start is not taken, a start past the end 
   await page.goto('./')
   await T(page, 'open-subs').setInputFiles({ name: 'T.en.srt', mimeType: 'application/x-subrip', buffer: Buffer.from('1\n00:00:05,000 --> 00:00:06,000\nOne line here.\n\n2\n00:00:20,000 --> 00:00:22,000\nAnother line.\n') })
   await expect(T(page, 'row')).toHaveCount(2)
-  const times = () => T(page, 'row').evaluateAll((rows) => rows.map((r) => [...r.querySelectorAll('.times input')].map((i) => Number((i as HTMLInputElement).value))))
+  const times = () => T(page, 'row').evaluateAll((rows) => rows.map((r) => [...r.querySelectorAll('.times input')].map((i) => (i as HTMLInputElement).value.split(':').reduce((a, x) => a * 60 + Number(x), 0))))
   const end = T(page, 'row').first().locator('.times input').nth(1)
   await end.fill('3')
   await end.press('Enter')
@@ -159,6 +160,20 @@ test('typing a time: an end before the start is not taken, a start past the end 
   await start.fill('8')
   await start.press('Enter')
   await expect.poll(times).toEqual([[8, 9], [20, 22]])
+  // times read as a clock; typed as a clock, as plain seconds, or with Persian digits
+  await expect(start).toHaveValue('0:08')
+  await end.fill('0:09.25')
+  await end.press('Enter')
+  await expect(end).toHaveValue('0:09.25')
+  await start.fill('۸٫۵')
+  await start.press('Enter')
+  await expect(start).toHaveValue('0:08.5')
+  await end.fill('nine')
+  await end.press('Enter')
+  await expect(end).toHaveValue('0:09.25') // not a time: put back
+  await T(page, 'row').nth(1).locator('.times input').first().fill('75')
+  await T(page, 'row').nth(1).locator('.times input').first().press('Enter')
+  await expect(T(page, 'row').nth(1).locator('.times input').first()).toHaveValue('1:15')
 })
 
 test('Fix line breaks re-wraps lines that are too long, flags what still is, and Undo brings them back', async ({ page }) => {

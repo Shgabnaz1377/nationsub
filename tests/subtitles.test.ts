@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { PDF, RLE, downloadName, formatTimestamp, parseSubtitles, subtitleBaseName, rtlLines, toSrt, toVtt } from '../src/lib/subtitles'
+import { PDF, RLE, downloadName, cueClock, formatTimestamp, parseClock, parseSubtitles, subtitleBaseName, rtlLines, toSrt, toVtt } from '../src/lib/subtitles'
 import type { Cue } from '../src/lib/segments'
 
 const cues: Cue[] = [
@@ -95,5 +95,32 @@ describe('subtitleBaseName', () => {
     expect(subtitleBaseName('Film.2020.WEB.srt', isLang)).toBe('Film.2020.WEB')
     expect(subtitleBaseName('Film.HDR.srt', isLang)).toBe('Film.HDR')
     expect(subtitleBaseName('Film.srt', isLang)).toBe('Film')
+  })
+})
+
+describe('times in the editor', () => {
+  it('cueClock: minutes:seconds under an hour, hours after, trailing zeros dropped', () => {
+    expect(cueClock(0)).toBe('0:00')
+    expect(cueClock(4.5)).toBe('0:04.5')
+    expect(cueClock(723.25)).toBe('12:03.25')
+    expect(cueClock(4497)).toBe('1:14:57')
+    expect(cueClock(3600.001)).toBe('1:00:00.001')
+    expect(cueClock(59.9996)).toBe('1:00')
+  })
+  it('parseClock reads a clock, plain seconds, a comma, and Persian or Arabic digits', () => {
+    expect(parseClock('1:14:57.5')).toBe(4497.5)
+    expect(parseClock('74:57,5')).toBe(4497.5)
+    expect(parseClock('4497.5')).toBe(4497.5)
+    expect(parseClock(' 75 ')).toBe(75)
+    expect(parseClock('۱:۰۲:۰۳٫۲۵')).toBe(3723.25)
+    expect(parseClock('٧٥')).toBe(75)
+    expect(parseClock('0:09.1234')).toBe(9.123)
+    for (const bad of ['', 'nine', '-3', '1:60', '1:61:00', '1::2', '1.2.3', 'Infinity']) expect(parseClock(bad)).toBeNull()
+  })
+  it('every time survives a round trip through the box', () => {
+    for (let i = 0; i < 2000; i++) {
+      const t = Math.round(Math.random() * 20000 * 1000) / 1000
+      expect(parseClock(cueClock(t))).toBe(t)
+    }
   })
 })

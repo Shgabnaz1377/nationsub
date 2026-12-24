@@ -192,3 +192,39 @@ export function parseSubtitles(input: string): { cues: Cue[]; skipped: number } 
   cues.forEach((c, i) => (c.id = i + 1))
   return { cues, skipped }
 }
+
+/**
+ * A time as people read it in the editor: "0:04.5", "12:03.25", "1:14:57" (minutes:seconds under an hour,
+ * hours:minutes:seconds after; up to 3 decimals, trailing zeros dropped). A long film's 4497.5 is "1:14:57.5".
+ */
+export function cueClock(seconds: number): string {
+  const ms = Math.max(0, Math.round(seconds * 1000))
+  const h = Math.floor(ms / 3_600_000)
+  const m = Math.floor(ms / 60_000) % 60
+  const s = Math.floor(ms / 1000) % 60
+  const frac = ms % 1000 ? '.' + String(ms % 1000).padStart(3, '0').replace(/0+$/, '') : ''
+  const ss = String(s).padStart(2, '0') + frac
+  return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`
+}
+
+/**
+ * What a person types in a time box, back to seconds: "1:14:57.5", "74:57,5", "4497.5" (plain seconds) or the same
+ * with Persian or Arabic digits. null when it is not a time. Whole milliseconds.
+ */
+export function parseClock(text: string): number | null {
+  const s = text
+    .replace(/[\u06f0-\u06f9]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[\u066b\u060c]/g, '.') // Arabic decimal separator and comma
+    .trim()
+  if (/^\d+(?:[.,]\d+)?$/.test(s)) return Math.round(Number(s.replace(',', '.')) * 1000) / 1000
+  const m = /^(?:(\d+):)?(\d+):(\d{1,2})(?:[.,](\d+))?$/.exec(s)
+  if (!m) return null
+  const h = m[1] ? Number(m[1]) : 0
+  const min = Number(m[2])
+  const sec = Number(m[3])
+  // minutes may run past 59 only when no hours are written ("74:57")
+  if (sec > 59 || (m[1] && min > 59)) return null
+  const frac = m[4] ? Number('0.' + m[4]) : 0
+  return Math.round((h * 3600 + min * 60 + sec + frac) * 1000) / 1000
+}

@@ -9,7 +9,7 @@ import { AudioDecodeError } from './lib/audio'
 import { bestTranslatorAvailable, defaultQuality, fastIsFine, veryWeak, needsNllb, translatorChoice, translatorPlan, whisperChoice, type AvoidList, type DeviceCaps, type Quality, type Translator } from './lib/config'
 import { detectCaps } from './lib/device'
 import { resolveOverlaps, wrapText, type Cue } from './lib/segments'
-import { downloadName, parseSubtitles, subtitleBaseName, toSrt, toVtt } from './lib/subtitles'
+import { cueClock, downloadName, parseClock, parseSubtitles, subtitleBaseName, toSrt, toVtt } from './lib/subtitles'
 import type { BurnJob, BurnSize } from './lib/burn'
 import { addCueAfter, bilingualCues, countMatches, deleteCue, EditHistory, mergeWithNext, replaceAll, splitCue, toPlainText, type FindOptions } from './lib/editOps'
 import { createEngine } from './lib/engine'
@@ -802,14 +802,16 @@ function onTime() { currentTime.value = video.value?.currentTime ?? 0 }
 function isActive(c: Cue) { return currentTime.value >= c.start && currentTime.value < c.end }
 function editTime(c: Cue, field: 'start' | 'end', ev: Event) {
   const input = ev.target as HTMLInputElement
-  const v = Math.round(parseFloat(input.value) * 1000) / 1000
-  // an end at or before the start would leave a cue of 1 ms that is never seen: not taken
-  if (!Number.isFinite(v) || v < 0 || (field === 'end' && v <= c.start)) { input.value = String(c[field]); return }
+  const v = parseClock(input.value)
+  // not a time, or an end at or before the start (a cue of 1 ms that is never seen): not taken
+  if (v === null || (field === 'end' && v <= c.start)) { input.value = cueClock(c[field]); return }
   remember()
   // a start moved past the end takes the end along (the cue keeps its length)
   if (field === 'start' && v >= c.end) c.end = Math.round((v + (c.end - c.start)) * 1000) / 1000
   c[field] = v
   fixOverlaps()
+  // typed as plain seconds ("75.5"): shown back as a time ("1:15.5") even when the value did not change
+  input.value = cueClock(c[field])
 }
 /** the browser would not store the progress: say so once, so the subtitles are downloaded before the tab closes */
 function onSaveError() { error.value = t('saveFailed') }
@@ -1533,9 +1535,9 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
             <div class="rows" data-test="rows">
               <div v-for="c in listedCues" :key="(c.pending ? 'p' : 'c') + c.id" v-memo="rowMemo(c)" class="row" :class="{ active: isActive(c), pending: c.pending, selected: !c.pending && c.id === selectedId }" data-test="row" :data-cue="c.id" :title="c.pending ? t('stillFinishing') : ''" @click="pick(c)" @focusin="onRowFocus(c)">
                 <div class="times" dir="ltr">
-                  <input type="number" step="0.1" min="0" inputmode="decimal" :value="c.start" :disabled="c.pending" :aria-label="t('start')" @click.stop @change="editTime(c, 'start', $event)" />
+                  <input type="text" spellcheck="false" autocomplete="off" :value="cueClock(c.start)" :disabled="c.pending" :aria-label="t('start')" :title="t('timeHint')" @click.stop @change="editTime(c, 'start', $event)" />
                   <span aria-hidden="true">→</span>
-                  <input type="number" step="0.1" min="0" inputmode="decimal" :value="c.end" :disabled="c.pending" :aria-label="t('end')" @click.stop @change="editTime(c, 'end', $event)" />
+                  <input type="text" spellcheck="false" autocomplete="off" :value="cueClock(c.end)" :disabled="c.pending" :aria-label="t('end')" :title="t('timeHint')" @click.stop @change="editTime(c, 'end', $event)" />
                 </div>
                 <p v-if="checksOf(c).length" class="row-check" data-test="row-check">⚠ {{ checksOf(c).map((r) => t('check_' + r)).join(' · ') }}</p>
                 <textarea :value="rowText(c)" rows="2" :disabled="c.pending || translationPending(c)" :placeholder="translationPending(c) ? '…' : ''" :dir="viewRtl ? 'rtl' : 'ltr'" :class="{ rtl: viewRtl }" :aria-label="t('text')" data-test="row-text" @click.stop @input="onRowInput(c, ($event.target as HTMLTextAreaElement).value)" />
