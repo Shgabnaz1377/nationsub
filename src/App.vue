@@ -142,7 +142,7 @@ watch(() => tracks.original, () => {
 }, { deep: true })
 
 // ---- models / estimate for the confirm dialog
-const choice = computed(() => whisperChoice(quality.value, caps.value))
+const choice = computed(() => whisperChoice(quality.value, caps.value, spoken.value))
 const wantsNllb = computed(() => needsNllb(spoken.value, target.value))
 /** Persian (or unknown) speech with subtitles in another language: the case where the AI path is recommended */
 const aiRecommended = computed(() => (spoken.value === 'fa' || spoken.value === 'auto') && target.value !== 'fa')

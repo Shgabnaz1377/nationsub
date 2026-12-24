@@ -104,6 +104,9 @@ describe('model choice', () => {
   })
   it('"Fast" stays whisper-base', () => {
     expect(whisperChoice('fast', { webgpu: true, f16: true }).id).toBe('onnx-community/whisper-base')
+    // Tajik: small was measured far better than turbo, so Better keeps small even with WebGPU
+    expect(whisperChoice('better', { webgpu: true, f16: true }, 'tg')).toMatchObject({ id: 'onnx-community/whisper-small', device: 'webgpu' })
+    expect(whisperChoice('better', { webgpu: true, f16: true }, 'fa').id).toBe('onnx-community/whisper-large-v3-turbo')
   })
   it('Whisper translate is never used: every translation, English too, goes through NLLB', () => {
     expect(needsNllb('fa', 'en')).toBe(true)

@@ -56,8 +56,8 @@ async function getPipeline(task: string, id: string, opts: Record<string, unknow
   return p as AnyPipeline & { model: any; processor: any; tokenizer: any } // eslint-disable-line @typescript-eslint/no-explicit-any
 }
 
-async function loadWhisper(quality: StartRequest['quality']) {
-  const choice: WhisperChoice = whisperChoice(quality, await detectCaps())
+async function loadWhisper(quality: StartRequest['quality'], lang: string) {
+  const choice: WhisperChoice = whisperChoice(quality, await detectCaps(), lang)
   device = choice.device
   post({ type: 'device', device, model: `${choice.id} ${typeof choice.dtype === 'string' ? choice.dtype : Object.values(choice.dtype).join('+')}` })
   return getPipeline('automatic-speech-recognition', choice.id, { device, dtype: choice.dtype, revision: revisionOf(choice.id) })
@@ -118,7 +118,7 @@ async function start(req: StartRequest) {
   cfg = req
   spoken = req.spoken
   post({ type: 'stage', stage: 'loading' })
-  asr = await loadWhisper(req.quality)
+  asr = await loadWhisper(req.quality, req.spoken)
   await loadVad()
   post({ type: 'ready' })
 }
