@@ -33,3 +33,10 @@ describe('judgeCue', () => {
     expect(judgeCue('خسته نباشی بیا یه چایی بخور', true)).toEqual({ action: 'keep' })
   })
 })
+
+describe('judgeCue in Chinese and Japanese', () => {
+  it('flags a looping line, which is shorter in characters than a Latin one', () => {
+    expect(judgeCue('我们走吧我们走吧我们走吧我们走吧', true)).toEqual({ action: 'flag', reason: 'repetitive' })
+    expect(judgeCue('今天天气很好，我们去公园吧。', true)).toEqual({ action: 'keep' })
+  })
+})

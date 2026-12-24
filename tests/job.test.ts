@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Engine } from '../src/lib/engine'
 import { SubtitleJob, type Progress, type Tracks } from '../src/lib/job'
 import { TranslatorUnavailableError } from '../src/lib/translatorChain'
@@ -518,5 +518,20 @@ describe('Whisper hallucinations', () => {
     expect(t.original.some((c) => c.text.includes('زیرنویس'))).toBe(false)
     const outro = t.original.find((c) => c.text.includes('تماشا'))!
     expect(outro.flags).toEqual(['filler'])
+  })
+})
+
+describe('when the browser will not store the progress', () => {
+  it('the run still finishes, and the person is told once', async () => {
+    const put = vi.spyOn(resumeStore, 'put').mockRejectedValue(new DOMException('full', 'QuotaExceededError'))
+    const errors: unknown[] = []
+    const t = tracks()
+    try {
+      expect(await make(fakeEngine(), t, { onSaveError: (e) => errors.push(e) }).run()).toBe('done')
+    } finally {
+      put.mockRestore()
+    }
+    expect(t.original).toHaveLength(10)
+    expect(errors).toHaveLength(1)
   })
 })

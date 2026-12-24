@@ -418,7 +418,7 @@ function openImported(list: Cue[], lang: string, keepHistory = false) {
   }
   job = new SubtitleJob({
     file: f, target: target.value, spoken: lang, quality: 'fast', translator: 'standard', translatorPlan: transPlanAlone.value, translatorPlanAlone: transPlanAlone.value,
-    engine, tracks, resume: rec, keyOverride: key, names: names.value, onProgress: () => undefined, onEvent,
+    engine, tracks, resume: rec, keyOverride: key, onSaveError, names: names.value, onProgress: () => undefined, onEvent,
   })
   view.value = list.some((c) => c.translation !== undefined) ? 'translated' : 'original'
   phase.value = 'done'
@@ -651,7 +651,7 @@ async function go() {
   acquireWebLock()
   if (!job || pendingResume) {
     job = new SubtitleJob({
-      file: file.value, target: target.value, spoken: spoken.value, fallbackSpoken: lastSpoken(), quality: quality.value, translator: runTranslator.value, translatorPlan: transPlan.value, translatorPlanAlone: transPlanAlone.value, onDefer: () => { notice.value = t('translatorDeferred') }, range: range.value, engine, tracks,
+      file: file.value, target: target.value, spoken: spoken.value, fallbackSpoken: lastSpoken(), quality: quality.value, translator: runTranslator.value, translatorPlan: transPlan.value, translatorPlanAlone: transPlanAlone.value, onDefer: () => { notice.value = t('translatorDeferred') }, onSaveError, range: range.value, engine, tracks,
       resume: pendingResume, onProgress: (p) => { progress.value = p; if (job) spokenResult.value = job.spoken }, onEvent,
       names: names.value,
       ai: aiOn.value ? await makeSubtitler(spoken.value === 'auto' ? (lastSpoken() ?? 'fa') : spoken.value) : null,
@@ -811,6 +811,8 @@ function editTime(c: Cue, field: 'start' | 'end', ev: Event) {
   c[field] = v
   fixOverlaps()
 }
+/** the browser would not store the progress: say so once, so the subtitles are downloaded before the tab closes */
+function onSaveError() { error.value = t('saveFailed') }
 function fixOverlaps() {
   const fixed = resolveOverlaps(committed.value)
   committed.value.splice(0, committed.value.length, ...fixed)

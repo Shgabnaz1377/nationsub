@@ -79,6 +79,8 @@ export interface JobOptions {
   keyOverride?: string
   /** for tests */
   openSource?: (file: File) => Promise<AudioSource>
+  /** saving the progress failed (browser storage full, private window…): called once, the work goes on */
+  onSaveError?: (e: unknown) => void
 }
 
 export type JobOutcome = 'done' | 'cancelled'
@@ -113,6 +115,7 @@ export class SubtitleJob {
   private asmO: CueAssembler
   private cancelled = false
   private persistChain: Promise<void> = Promise.resolve()
+  private saveErrorShown = false
   stats: JobStats = { read: 0, silent: 0, empty: 0, withText: 0 }
   /** no translator fits next to the speech model: transcribe first, then free it and translate */
   deferred = false
@@ -186,7 +189,10 @@ export class SubtitleJob {
    */
   persist(): Promise<void> {
     // One save at a time, each writing the state as it is WHEN IT RUNS: an older save can never land last.
-    this.persistChain = this.persistChain.then(() => this.writeRecord()).catch(() => undefined)
+    this.persistChain = this.persistChain.then(() => this.writeRecord()).catch((e) => {
+      // the run itself goes on; the person is told once that closing the tab would lose the work
+      if (!this.saveErrorShown) { this.saveErrorShown = true; this.o.onSaveError?.(e) }
+    })
     return this.persistChain
   }
 
