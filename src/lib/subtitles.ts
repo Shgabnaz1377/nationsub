@@ -76,6 +76,20 @@ export function toVtt(cues: Cue[], rtl: RtlMode = false, note = ''): string {
   return `WEBVTT\n\n${n ? `NOTE ${n}\n\n` : ''}${blocks.join('\n')}`
 }
 
+/** ISO 639-2 codes that subtitle sites put in file names, for the languages NationSub has */
+const LANG3 = new Set(['eng', 'ita', 'per', 'fas', 'ara', 'arm', 'hye', 'aze', 'ben', 'chi', 'zho', 'dut', 'nld', 'fre', 'fra', 'ger', 'deu', 'gre', 'ell', 'heb', 'hin', 'ind', 'jpn', 'kor', 'pus', 'pol', 'por', 'rum', 'ron', 'rus', 'spa', 'swe', 'tgk', 'tur', 'ukr', 'urd', 'vie'])
+
+/**
+ * The film's name from an opened subtitle file's name: "Film.fa.srt", "Film.eng.srt", "Film.pt-BR.vtt" → "Film".
+ * Only a language tag is taken off, so "Film.WEB.srt" stays "Film.WEB".
+ */
+export function subtitleBaseName(name: string, isLang: (code: string) => boolean): string {
+  const base = name.replace(/\.(srt|vtt|ass|ssa)$/i, '')
+  const m = /\.([a-z]{2,3})(?:[-_][a-z]{2,4})?$/i.exec(base)
+  if (m && (isLang(m[1]!.toLowerCase()) || LANG3.has(m[1]!.toLowerCase()))) return base.slice(0, m.index)
+  return base
+}
+
 /** "My Video.mp4" + "fa" + "srt" → "My Video.fa.srt" */
 export function downloadName(videoName: string, lang: string, ext: 'srt' | 'vtt' | 'txt'): string {
   const base = videoName.replace(/\.[^./\\]+$/, '').replace(/[\\/:*?"<>|]+/g, '_').trim() || 'subtitles'
