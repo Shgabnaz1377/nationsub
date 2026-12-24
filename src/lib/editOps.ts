@@ -127,9 +127,36 @@ function escapeRe(s: string) {
  * not match inside «علیرضا» (\b only knows Latin letters). Persian's zero-width non-joiner counts as
  * part of a word.
  */
+/** letters that Persian text writes in more than one way: Persian and Arabic yeh and kaf */
+const PERSIAN_VARIANTS: Record<string, string> = {
+  'ی': '[یيى]', 'ي': '[یيى]', 'ى': '[یيى]',
+  'ک': '[کك]', 'ك': '[کك]',
+}
+const ARABIC_LETTER = /[\u0600-\u06ff]/
+
+/**
+ * A Persian search finds the word however it was typed: «می خواهم» or «می‌خواهم» (zero-width non-joiner) in the
+ * search finds all of «میخواهم», «می خواهم» and «می‌خواهم»; the invisible non-joiner never stops a match; and «علي»
+ * and «علی» (Arabic and Persian yeh, also kaf) are the same word.
+ */
+function persianTolerant(query: string): string {
+  const ch = Array.from(query)
+  let out = ''
+  for (let i = 0; i < ch.length; i++) {
+    const c = ch[i]!
+    const prev = ch[i - 1] ?? ''
+    const next = ch[i + 1] ?? ''
+    if ((c === '\u200c' || c === ' ') && ARABIC_LETTER.test(prev) && ARABIC_LETTER.test(next)) { out += '[\u200c ]?'; continue }
+    // a non-joiner (or nothing) may sit between any two Persian letters of the text
+    if (out && ARABIC_LETTER.test(prev) && ARABIC_LETTER.test(c)) out += '\u200c?'
+    out += PERSIAN_VARIANTS[c] ?? escapeRe(c)
+  }
+  return out
+}
+
 export function findPattern(query: string, o: FindOptions = {}): RegExp | null {
   if (!query) return null
-  const body = escapeRe(query)
+  const body = ARABIC_LETTER.test(query) ? persianTolerant(query) : escapeRe(query)
   const src = o.wholeWord ? `(?<![\\p{L}\\p{N}\\p{M}\\u200c])${body}(?![\\p{L}\\p{N}\\p{M}\\u200c])` : body
   return new RegExp(src, 'gu' + (o.caseSensitive ? '' : 'i'))
 }
