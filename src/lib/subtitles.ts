@@ -98,7 +98,8 @@ export function downloadName(videoName: string, lang: string, ext: 'srt' | 'vtt'
 
 /** "01:02:03,456", "01:02:03.456", "02:03.456" or "1:02:03.4" → seconds; null when it is not a time */
 export function parseTimestamp(s: string): number | null {
-  const m = /^\s*(?:(\d+):)?(\d{1,2}):(\d{1,2})(?:[.,](\d{1,3}))?\s*$/.exec(s)
+  // some tools write the milliseconds after a colon ("00:00:01:500")
+  const m = /^\s*(?:(\d+):)?(\d{1,2}):(\d{1,2})(?:(?:[.,]|:(?=\d{3}\s*$))(\d{1,3}))?\s*$/.exec(s)
   if (!m) return null
   const h = m[1] ? Number(m[1]) : 0
   const min = Number(m[2])

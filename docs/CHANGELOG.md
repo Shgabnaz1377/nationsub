@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- **Time boxes:** Up and Down move a start or end by 0.1 s (1 s with Shift), as the number boxes did before they became clocks.
+- **Times like 00:00:01:500** (milliseconds after a colon, written by some tools) are read instead of the cue being skipped.
 - **Subtitle files without blank lines between cues** (a common fault in files from the web) used to open as one cue holding the next cues' numbers and times as text. Every "start --> end" line now starts its own cue.
 - **Times read as a clock:** the start and end boxes show 1:14:57.5 instead of 4497.5 seconds, so a cue far into a film is easy to find and check. They take a clock (1:14:57.5, 74:57,5), plain seconds as before (4497.5), and Persian or Arabic digits (۱:۱۵٫۵). Anything else is put back.
 - **Lines too long:** a subtitle with more than 2 lines, or a line over 42 characters (16 in Chinese and Japanese), is now one of the "cues to check". **Fix line breaks** (in the timing tools) re-wraps them into at most 2 balanced lines without changing a word, and says how many still need splitting. This is mostly for opened subtitle files and hand edits; NationSub's own lines were already wrapped. Undo brings them back.

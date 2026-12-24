@@ -174,6 +174,13 @@ test('typing a time: an end before the start is not taken, a start past the end 
   await T(page, 'row').nth(1).locator('.times input').first().fill('75')
   await T(page, 'row').nth(1).locator('.times input').first().press('Enter')
   await expect(T(page, 'row').nth(1).locator('.times input').first()).toHaveValue('1:15')
+  // Up / Down step by 0.1 s, with Shift by 1 s, like the number box did
+  await start.press('ArrowUp')
+  await expect(start).toHaveValue('0:08.6')
+  await start.press('Shift+ArrowDown')
+  await expect(start).toHaveValue('0:07.6')
+  await T(page, 'undo').click()
+  await expect(start).toHaveValue('0:08.6')
 })
 
 test('Fix line breaks re-wraps lines that are too long, flags what still is, and Undo brings them back', async ({ page }) => {
