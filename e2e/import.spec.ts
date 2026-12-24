@@ -119,3 +119,27 @@ test('Fix timing: removes the overlap and makes a short cue long enough to read,
   await T(page, 'undo').click()
   expect(await times()).toEqual([[1, 5], [4, 4.3], [20, 22]])
 })
+
+test('a long film (2,000 lines): an edit far down the list, its check and Undo all reach the downloaded file', async ({ page }) => {
+  const f = (x: number) => `${String(Math.floor(x / 3600)).padStart(2, '0')}:${String(Math.floor(x / 60) % 60).padStart(2, '0')}:${String(x % 60).padStart(2, '0')},000`
+  let srt = ''
+  for (let i = 0; i < 2000; i++) srt += `${i + 1}\n${f(i * 3)} --> ${f(i * 3 + 2)}\nLine number ${i + 1} of the film.\n\n`
+  await page.goto('./')
+  await T(page, 'open-subs').setInputFiles({ name: 'Long.en.srt', mimeType: 'application/x-subrip', buffer: Buffer.from(srt) })
+  await expect(T(page, 'notice')).toContainText('2000 subtitles opened')
+  await expect(T(page, 'row-check')).toHaveCount(0)
+  const row = T(page, 'row-text').nth(1499)
+  await row.scrollIntoViewIfNeeded()
+  // far too much text for 2 seconds: the row is flagged at once
+  await row.fill('This line is now much too long to be read in only two seconds by anybody at all.')
+  await expect(T(page, 'row-check')).toHaveCount(1)
+  const save = async () => {
+    const [dl] = await Promise.all([page.waitForEvent('download'), T(page, 'dl-srt').click()])
+    return readFileSync((await dl.path())!, 'utf8')
+  }
+  expect(await save()).toContain('1500\n01:14:57,000 --> 01:14:59,000\nThis line is now much too long')
+  await T(page, 'undo').click()
+  await expect(row).toHaveValue('Line number 1500 of the film.')
+  await expect(T(page, 'row-check')).toHaveCount(0)
+  expect(await save()).toContain('1500\n01:14:57,000 --> 01:14:59,000\nLine number 1500 of the film.')
+})
