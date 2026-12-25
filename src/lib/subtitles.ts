@@ -172,7 +172,7 @@ function parseAss(text: string): { cues: Cue[]; skipped: number } {
   return { cues: out, skipped }
 }
 
-export function parseSubtitles(input: string): { cues: Cue[]; skipped: number } {
+export function parseSubtitles(input: string): { cues: Cue[]; skipped: number; repaired?: number } {
   const text = input.replace(/^\ufeff/, '').replace(/\r\n?/g, '\n')
   // YouTube's .sbv: "0:00:01.000,0:00:03.500" as the timing line; read as SRT by writing the arrow in
   if (/^\s*\d+:\d{2}:\d{2}\.\d{3},\d+:\d{2}:\d{2}\.\d{3}\s*$/m.test(text) && !text.includes('-->'))
@@ -182,6 +182,8 @@ export function parseSubtitles(input: string): { cues: Cue[]; skipped: number } 
   const blocks = text.split(/\n[ \t]*\n+/)
   const cues: Cue[] = []
   let skipped = 0
+  // cues whose end is not after their start (a typo, or a tool that wrote 0-length cues): their words are kept
+  const repair = new Set<Cue>()
   for (const raw of blocks) {
     const lines = raw.split('\n').filter((l, i, a) => i < a.length - 1 || l.trim())
     if (!lines.length || !lines.some((l) => l.trim())) continue
@@ -205,19 +207,30 @@ export function parseSubtitles(input: string): { cues: Cue[]; skipped: number } 
     starts.forEach((at, k) => {
       const next = starts[k + 1] ?? lines.length
       const t = timing(lines[at]!)
-      if (!t || t.end <= t.start) { skipped++; return }
+      if (!t) { skipped++; return }
       let bodyLines = lines.slice(at + 1, next)
       if (next < lines.length && bodyLines.length && /^\s*\d+\s*$/.test(bodyLines[bodyLines.length - 1]!)) bodyLines = bodyLines.slice(0, -1)
       const body = bodyLines
         .map((l) => { const x = l.replace(TAGS, ''); return (vtt ? vttUnescape(x) : x).replace(MARKS, '').trim() })
         .filter(Boolean)
         .join('\n')
-      cues.push({ id: 0, start: t.start, end: t.end, text: body })
+      if (t.end > t.start) { cues.push({ id: 0, start: t.start, end: t.end, text: body }); return }
+      if (!body) { skipped++; return }
+      const c = { id: 0, start: t.start, end: t.start, text: body }
+      repair.add(c)
+      cues.push(c)
     })
   }
   cues.sort((x, y) => x.start - y.start)
+  // a repaired cue lasts its reading time (1 to 4 s), and not past the start of the next cue that starts later
+  cues.forEach((c, i) => {
+    if (!repair.has(c)) return
+    const next = cues.slice(i + 1).find((n) => n.start > c.start)
+    const want = Math.min(4, Math.max(1, c.text.length / 17))
+    c.end = Math.round((next ? Math.min(c.start + want, Math.max(next.start, c.start + 0.5)) : c.start + want) * 1000) / 1000
+  })
   cues.forEach((c, i) => (c.id = i + 1))
-  return { cues, skipped }
+  return repair.size ? { cues, skipped, repaired: repair.size } : { cues, skipped }
 }
 
 /**

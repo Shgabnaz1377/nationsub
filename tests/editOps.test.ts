@@ -155,10 +155,11 @@ describe('parseSubtitles', () => {
     expect(parseSubtitles(toSrt(cues, true)).cues).toEqual(cues)
     expect(parseSubtitles(toVtt(cues, true, 'Machine-generated')).cues).toEqual(cues)
   })
-  it('skips and counts broken blocks', () => {
+  it('skips and counts broken blocks; keeps the words of a backwards cue', () => {
     const r = parseSubtitles('1\n00:00:02,000 --> 00:00:01,000\nbackwards\n\n2\nnot a time\ntext\n\n3\n00:00:03,000 --> 00:00:04,000\nok\n')
-    expect(r.cues.map((c) => c.text)).toEqual(['ok'])
-    expect(r.skipped).toBe(2)
+    expect(r.cues.map((c) => c.text)).toEqual(['backwards', 'ok'])
+    expect(r.skipped).toBe(1)
+    expect(r.repaired).toBe(1)
   })
   it('timestamps', () => {
     expect(parseTimestamp('01:02:03,456')).toBeCloseTo(3723.456)
