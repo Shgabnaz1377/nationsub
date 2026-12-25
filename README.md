@@ -27,7 +27,7 @@ When a run is finished (or stopped), the list has editing tools. Select a cue by
 * **Merge with next** joins it with the cue after it (times, text and translation).
 * **Add after** puts an empty cue in the gap after it (up to 2 s) and puts the cursor in it; **Delete** removes it.
 * **Undo / Redo** (also Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y when the cursor is not in a text box) step back through every change of the list: text typing (one step per text box), times, timing tools, split, merge, add, delete and replace. Inside a text box the browser's own undo works on that text.
-* **Find and replace** works on the language shown, with *Match case* and *Whole words* (also right for Persian: «علی» does not match inside «علیرضا»). *Find next* jumps to the next cue that has it.
+* **Find and replace** works on the language shown, with *Match case* and *Whole words* (also right for Persian: «علی» does not match inside «علیرضا»). *Find next* jumps to the next cue that has it. **Ctrl+F** (⌘F on a Mac) opens it with the cursor in the box; press it again there for the browser's own find.
 
 **More downloads:** *Both languages* (`.srt`/`.vtt` named `<film>.<spoken>-<subtitle>.srt`): each subtitle shows the original line with its translation under it, each line with its own direction marks, for learning a language or checking a translation. *Text only* (`.txt`): one line per subtitle, no times.
 

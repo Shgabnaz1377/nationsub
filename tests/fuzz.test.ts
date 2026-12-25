@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { retimeCues } from '../src/lib/timing'
 import { buildCues, resolveOverlaps, type Cue } from '../src/lib/segments'
 import { parseSubtitles, toSrt, toVtt } from '../src/lib/subtitles'
+import { persianWriting } from '../src/lib/persianNormalize'
+import { countMatches, replaceAll } from '../src/lib/editOps'
 
 // random but repeatable inputs: the invariants every caller relies on must hold for all of them
 let seed = 1
@@ -95,4 +97,28 @@ describe('buildCues edge cases found by the random tests', () => {
   it('two chunks that start less than 1 ms apart give no cue of no length', () => {
     inOrder(buildCues(chunks([[17.479889745581843, null, 73], [21.552833314776805, 32.07183576639361, 27], [13.185510809154021, 12.82559153643697, 80], [18.091958611315096, 19.390108577436816, 13], [26.016201519414878, 31.14834686869213, 45], [20.91721325689797, 26.78688116575912, 45], [19.771360573252366, 18.61454066830433, 5], [14.31964384593053, null, 91], [22.245070851522065, 24.48270794939376, 30], [20.916759823875857, 25.114894117561587, 107]])))
   })
+})
+
+describe('text helpers on random input', () => {
+  const CH = ['می', 'نمی', ' ', '\u200c', 'ي', 'ك', 'ی', '?', ',', ';', '1', '۱', 'a', '(', '[', '.', '*', '\\', '$', '«', 'خواهم', 'علی', '\n']
+  const str = () => Array.from({ length: Math.floor(rnd() * 14) }, () => CH[Math.floor(rnd() * CH.length)]).join('')
+  it('persianWriting changes a text only once (running it again changes nothing)', () => {
+    seed = 21
+    for (let k = 0; k < 5000; k++) {
+      const s = str()
+      const once = persianWriting(s)
+      expect(persianWriting(once), JSON.stringify(s)).toBe(once)
+      expect(once.replace(/\u200c/g, ' ').replace(/[؟،؛]/g, '?').length, JSON.stringify(s)).toBeLessThanOrEqual(s.length)
+    }
+  })
+  it('find never throws, and every text finds itself', () => {
+    seed = 22
+    for (let k = 0; k < 2000; k++) {
+      const s = str()
+      if (!s) continue
+      for (const wholeWord of [false, true]) expect(() => countMatches([s], s, { wholeWord })).not.toThrow()
+      expect(countMatches([s], s), JSON.stringify(s)).toBeGreaterThanOrEqual(1)
+      expect(replaceAll(s, s, 'X'), JSON.stringify(s)).not.toBe(s === 'X' ? '' : s)
+    }
+  }, 60_000)
 })
