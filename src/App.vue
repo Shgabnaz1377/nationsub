@@ -816,6 +816,9 @@ function editTime(c: Cue, field: 'start' | 'end', ev: Event, record = true) {
 }
 /** Up / Down in a time box move it by 0.1 s (1 s with Shift), as the number box it replaced did */
 function nudgeTime(c: Cue, field: 'start' | 'end', ev: KeyboardEvent, dir: 1 | -1) {
+  // Alt+↑/↓ moves to the previous/next cue (onEditorKey), also from a time box: that is not a nudge
+  if (ev.altKey || ev.ctrlKey || ev.metaKey) return
+  ev.preventDefault()
   const input = ev.target as HTMLInputElement
   const now = parseClock(input.value) ?? c[field]
   input.value = cueClock(Math.max(0, Math.round((now + dir * (ev.shiftKey ? 1 : 0.1)) * 1000) / 1000))
@@ -1548,9 +1551,9 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
             <div class="rows" data-test="rows">
               <div v-for="c in listedCues" :key="(c.pending ? 'p' : 'c') + c.id" v-memo="rowMemo(c)" class="row" :class="{ active: isActive(c), pending: c.pending, selected: !c.pending && c.id === selectedId }" data-test="row" :data-cue="c.id" :title="c.pending ? t('stillFinishing') : ''" @click="pick(c)" @focusin="onRowFocus(c)">
                 <div class="times" dir="ltr">
-                  <input type="text" spellcheck="false" autocomplete="off" :value="cueClock(c.start)" :disabled="c.pending" :aria-label="t('start')" :title="t('timeHint')" @click.stop @change="editTime(c, 'start', $event)" @keydown.up.prevent="nudgeTime(c, 'start', $event, 1)" @keydown.down.prevent="nudgeTime(c, 'start', $event, -1)" />
+                  <input type="text" spellcheck="false" autocomplete="off" :value="cueClock(c.start)" :disabled="c.pending" :aria-label="t('start')" :title="t('timeHint')" @click.stop @change="editTime(c, 'start', $event)" @keydown.up="nudgeTime(c, 'start', $event, 1)" @keydown.down="nudgeTime(c, 'start', $event, -1)" />
                   <span aria-hidden="true">→</span>
-                  <input type="text" spellcheck="false" autocomplete="off" :value="cueClock(c.end)" :disabled="c.pending" :aria-label="t('end')" :title="t('timeHint')" @click.stop @change="editTime(c, 'end', $event)" @keydown.up.prevent="nudgeTime(c, 'end', $event, 1)" @keydown.down.prevent="nudgeTime(c, 'end', $event, -1)" />
+                  <input type="text" spellcheck="false" autocomplete="off" :value="cueClock(c.end)" :disabled="c.pending" :aria-label="t('end')" :title="t('timeHint')" @click.stop @change="editTime(c, 'end', $event)" @keydown.up="nudgeTime(c, 'end', $event, 1)" @keydown.down="nudgeTime(c, 'end', $event, -1)" />
                 </div>
                 <p v-if="checksOf(c).length" class="row-check" data-test="row-check">⚠ {{ checksOf(c).map((r) => t('check_' + r)).join(' · ') }}</p>
                 <textarea :value="rowText(c)" rows="2" :disabled="c.pending || translationPending(c)" :placeholder="translationPending(c) ? '…' : ''" :dir="viewRtl ? 'rtl' : 'ltr'" :class="{ rtl: viewRtl }" :aria-label="t('text')" data-test="row-text" @click.stop @input="onRowInput(c, ($event.target as HTMLTextAreaElement).value)" />
