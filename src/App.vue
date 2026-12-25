@@ -1569,7 +1569,7 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
                   <input type="text" spellcheck="false" autocomplete="off" :value="cueClock(c.end)" :disabled="c.pending" :aria-label="t('end')" :title="t('timeHint')" @click.stop @change="editTime(c, 'end', $event)" @keydown.up="nudgeTime(c, 'end', $event, 1)" @keydown.down="nudgeTime(c, 'end', $event, -1)" />
                 </div>
                 <p v-if="checksOf(c).length" class="row-check" data-test="row-check">⚠ {{ checksOf(c).map((r) => t('check_' + r)).join(' · ') }}</p>
-                <textarea :value="rowText(c)" rows="2" :disabled="c.pending || translationPending(c)" :placeholder="translationPending(c) ? '…' : ''" :dir="viewRtl ? 'rtl' : 'ltr'" :class="{ rtl: viewRtl }" :aria-label="t('text')" data-test="row-text" @click.stop @input="onRowInput(c, ($event.target as HTMLTextAreaElement).value)" />
+                <textarea :value="rowText(c)" rows="2" :disabled="c.pending || translationPending(c)" :placeholder="translationPending(c) ? '…' : ''" :dir="viewRtl ? 'rtl' : 'ltr'" :lang="viewLang || undefined" :class="{ rtl: viewRtl }" :aria-label="t('text')" data-test="row-text" @click.stop @input="onRowInput(c, ($event.target as HTMLTextAreaElement).value)" />
               </div>
             </div>
           </div>

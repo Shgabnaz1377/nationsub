@@ -176,3 +176,15 @@ test('Ctrl+F opens the page Find box and puts the cursor in it; a second Ctrl+F 
   expect(taken).toBe(false)
   await expect(T(page, 'find-text')).toHaveValue('zz')
 })
+
+test('each text box says its language, so spell check, fonts and screen readers use the right one', async ({ page }) => {
+  await run(page, 'fa', 'it')
+  await T(page, 'view-original').click()
+  await expect(T(page, 'row-text').first()).toHaveAttribute('lang', 'fa')
+  await expect(T(page, 'row-text').first()).toHaveAttribute('dir', 'rtl')
+  await T(page, 'view-translated').click()
+  await expect(T(page, 'row-text').first()).toHaveAttribute('lang', 'it')
+  await expect(T(page, 'row-text').first()).toHaveAttribute('dir', 'ltr')
+  // the page itself stays in the language of its menus
+  expect(await page.evaluate(() => document.documentElement.lang)).toBe('en')
+})
