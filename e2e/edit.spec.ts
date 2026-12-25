@@ -134,6 +134,15 @@ test('keys while typing: Alt+Down/Up move between cues and the video follows; Al
   await expect.poll(() => page.evaluate(() => document.querySelector('video')!.paused)).toBe(true)
 })
 
+test('Alt+Down in a time box moves to the next cue and leaves the time alone', async ({ page }) => {
+  await run(page)
+  const before = await times(page)
+  await T(page, 'row').first().locator('.times input').first().click()
+  await page.keyboard.press('Alt+ArrowDown')
+  await expect(T(page, 'row').nth(1)).toHaveClass(/selected/)
+  expect(await times(page)).toEqual(before)
+})
+
 test('auto-detect says Hindi: one tap starts again in Urdu (they sound almost the same)', async ({ page }) => {
   await page.addInitScript(() => { (window as unknown as { __mockDetect: string }).__mockDetect = 'hi' })
   await page.goto('./')
