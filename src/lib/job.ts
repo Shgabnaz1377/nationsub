@@ -1,5 +1,5 @@
 import { CueAssembler } from './assembler'
-import { persianLetters } from './persianNormalize'
+import { persianWriting } from './persianNormalize'
 import { translatorPlan, type Quality, type Translator, type TranslatorChoice } from './config'
 import type { Engine } from './engine'
 import { estimateRemaining } from './estimate'
@@ -252,7 +252,7 @@ export class SubtitleJob {
       this.speech = mergeRegions([...this.speech, ...r.speech])
     } else if (r.speech === null) this.vadOff = true
     // Persian with Persian letters (Whisper sometimes writes the Arabic ي and ك)
-    const chunks = r.spoken === 'fa' ? r.original.map((c) => ({ ...c, text: persianLetters(c.text) })) : r.original
+    const chunks = r.spoken === 'fa' ? r.original.map((c) => ({ ...c, text: persianWriting(c.text) })) : r.original
     const added = this.commit(this.retime(this.asmO.add(chunks)))
     this.refreshTails()
     return added
@@ -326,7 +326,7 @@ export class SubtitleJob {
 
   /** a translation into Persian with Persian letters (a translator may write the Arabic ي and ك) */
   private inTarget(text: string): string {
-    return this.o.target === 'fa' ? persianLetters(text) : text
+    return this.o.target === 'fa' ? persianWriting(text) : text
   }
 
   /** Lines already translated, as context for the AI (a resumed run, or "Translate again" on part of a film). */
@@ -350,7 +350,7 @@ export class SubtitleJob {
             c.translation = wrapText(this.inTarget(r.text))
             // an obvious mis-hearing the model corrected: the Persian line is fixed too (the user can still edit it)
             if (r.fixed && r.fixed.replace(/\s+/g, ' ') !== c.text.replace(/\s+/g, ' ')) {
-              c.text = wrapText(this.spoken === 'fa' ? persianLetters(r.fixed) : r.fixed)
+              c.text = wrapText(this.spoken === 'fa' ? persianWriting(r.fixed) : r.fixed)
               c.flags = [...new Set([...(c.flags ?? []), 'aiFixed' as const])] // shown in "cues to check"
             }
             this.aiDone++

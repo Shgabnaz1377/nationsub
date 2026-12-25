@@ -74,10 +74,15 @@ export function scoringWords(text: string): string[] {
 }
 
 /**
- * For what the user sees: Persian written with Persian letters. Whisper (it learned from Arabic text too), Arabic
+ * For what the user sees: Persian written with Persian letters and punctuation. Whisper (it learned from Arabic text too), Arabic
  * keyboards and Windows-1256 files write Arabic ي ى ك, which look alike but break search, spell checkers and fonts'
  * Persian shapes. Only these letters change; diacritics, digits and spacing stay as written.
  */
-export function persianLetters(text: string): string {
-  return text.replace(/[\u064A\u0649]/g, '\u06CC').replace(/\u0643/g, '\u06A9')
+export function persianWriting(text: string): string {
+  return text
+    .replace(/[\u064A\u0649]/g, '\u06CC')
+    .replace(/\u0643/g, '\u06A9')
+    // and Persian punctuation after a Persian word: «کجایی?» → «کجایی؟», «آره, ولی» → «آره، ولی» (Whisper writes the
+    // Latin ones). After a digit or a Latin word they stay, so «1,000» and «OK?» are untouched.
+    .replace(/([\u0620-\u064A\u066E-\u06D3\u06D5\u06FA-\u06FF][\u064B-\u065F\u0670]*)\s*([?,;])/g, (_, a: string, p: string) => a + ({ '?': '؟', ',': '،', ';': '؛' } as Record<string, string>)[p]!)
 }
