@@ -1,4 +1,5 @@
 import { CueAssembler } from './assembler'
+import { persianLetters } from './persianNormalize'
 import { translatorPlan, type Quality, type Translator, type TranslatorChoice } from './config'
 import type { Engine } from './engine'
 import { estimateRemaining } from './estimate'
@@ -250,7 +251,9 @@ export class SubtitleJob {
       this.vadFrom ??= audioFrom
       this.speech = mergeRegions([...this.speech, ...r.speech])
     } else if (r.speech === null) this.vadOff = true
-    const added = this.commit(this.retime(this.asmO.add(r.original)))
+    // Persian with Persian letters (Whisper sometimes writes the Arabic ي and ك)
+    const chunks = r.spoken === 'fa' ? r.original.map((c) => ({ ...c, text: persianLetters(c.text) })) : r.original
+    const added = this.commit(this.retime(this.asmO.add(chunks)))
     this.refreshTails()
     return added
   }
@@ -317,8 +320,13 @@ export class SubtitleJob {
     })
     if (this.cancelled) return // a late answer after Cancel is dropped; the cue is translated again on resume
     todo.forEach((c) => {
-      c.translation = wrapText(res.get(c.id) ?? '')
+      c.translation = wrapText(this.inTarget(res.get(c.id) ?? ''))
     })
+  }
+
+  /** a translation into Persian with Persian letters (a translator may write the Arabic ي and ك) */
+  private inTarget(text: string): string {
+    return this.o.target === 'fa' ? persianLetters(text) : text
   }
 
   /** Lines already translated, as context for the AI (a resumed run, or "Translate again" on part of a film). */
@@ -339,10 +347,10 @@ export class SubtitleJob {
           for (const c of todo) {
             const r = part.get(c.id)
             if (!r) continue
-            c.translation = wrapText(r.text)
+            c.translation = wrapText(this.inTarget(r.text))
             // an obvious mis-hearing the model corrected: the Persian line is fixed too (the user can still edit it)
             if (r.fixed && r.fixed.replace(/\s+/g, ' ') !== c.text.replace(/\s+/g, ' ')) {
-              c.text = wrapText(r.fixed)
+              c.text = wrapText(this.spoken === 'fa' ? persianLetters(r.fixed) : r.fixed)
               c.flags = [...new Set([...(c.flags ?? []), 'aiFixed' as const])] // shown in "cues to check"
             }
             this.aiDone++
