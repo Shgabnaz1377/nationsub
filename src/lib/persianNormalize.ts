@@ -72,3 +72,12 @@ export function scoringWords(text: string): string[] {
   }
   return out
 }
+
+/**
+ * For what the user sees: Persian written with Persian letters. Whisper (it learned from Arabic text too), Arabic
+ * keyboards and Windows-1256 files write Arabic ي ى ك, which look alike but break search, spell checkers and fonts'
+ * Persian shapes. Only these letters change; diacritics, digits and spacing stay as written.
+ */
+export function persianLetters(text: string): string {
+  return text.replace(/[\u064A\u0649]/g, '\u06CC').replace(/\u0643/g, '\u06A9')
+}

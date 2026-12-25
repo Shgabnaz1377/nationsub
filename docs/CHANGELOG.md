@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **Persian letters in Persian subtitles:** Whisper sometimes writes Persian with the Arabic ي and ك (it learned from Arabic text too), and a translator into Persian can too. They now become ی and ک, as they already did in opened Persian files, so search, fonts and spell checkers work. Arabic subtitles keep their own letters.
 - **Time boxes wide enough:** a time after the first hour with milliseconds (1:14:59.125) was cut to "1:14:59.12" in its box; the boxes now fit the longest time, also on a 320-pixel phone.
 - **"<" and "&" in a subtitle** ("I <3 you", "Tom & Jerry") are now written the way WebVTT requires (`&lt;`, `&amp;`). Before, the player in the page and other players showed "I <3 you & me" as "I ". Opening a .vtt turns them back into characters. SRT files are unchanged.
 - **Invented lines in more languages:** Whisper's best-known made-up lines in Arabic («ترجمة نانسي قنقر»), Chinese («字幕由Amara.org社区提供», «请不吝点赞 订阅 转发…»), Japanese («ご視聴ありがとうございました»), Korean («시청해주셔서 감사합니다») and Russian («Продолжение следует», «Субтитры подогнал…») are now treated like the Persian, English and Italian ones: removed where no one speaks, flagged elsewhere.
