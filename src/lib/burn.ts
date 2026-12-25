@@ -64,9 +64,29 @@ export function fitLines(text: string, maxWidth: number, measure: (s: string) =>
 type Ctx = OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D
 
 /** Draw one cue at the bottom (or the top) of a `w`×`h` frame. */
+const FONT = 'Vazirmatn, "Noto Sans", Arial, sans-serif'
+
+/**
+ * The page loads a font's letters only when the page shows them (bold Persian, for one, is often not on screen).
+ * A canvas does not wait: the first frames would be drawn in a fallback font. Load what the cues need first
+ * (at most a few seconds; without it the fallback font is used, as before).
+ */
+export async function loadBurnFont(cues: { text: string }[], wait = 4000): Promise<void> {
+  const fonts = typeof document !== 'undefined' ? document.fonts : undefined
+  if (!fonts?.load) return
+  const chars = [...new Set(cues.map((c) => c.text).join(''))].filter((ch) => ch.trim()).join('')
+  if (!chars) return
+  let timer: ReturnType<typeof setTimeout> | undefined
+  await Promise.race([
+    fonts.load(`700 32px ${FONT}`, chars).catch(() => []),
+    new Promise((r) => { timer = setTimeout(r, wait) }),
+  ])
+  clearTimeout(timer)
+}
+
 export function drawCue(ctx: Ctx, text: string, w: number, h: number, style: BurnStyle) {
   const px = Math.max(12, Math.round(h * SIZE_SHARE[style.size]))
-  ctx.font = `700 ${px}px Vazirmatn, "Noto Sans", Arial, sans-serif`
+  ctx.font = `700 ${px}px ${FONT}`
   ctx.textAlign = 'center'
   ctx.textBaseline = 'alphabetic'
   const lines = fitLines(text, w * 0.9, (s) => ctx.measureText(s).width)
@@ -159,6 +179,7 @@ export async function prepareBurn(o: BurnOptions, plan?: BurnPlan): Promise<Burn
   const h = p.height
   const style = o.style ?? DEFAULT_STYLE
   const cues = o.cues.filter((c) => c.text.trim()).sort((a, b) => a.start - b.start)
+  await loadBurnFont(cues)
   const format = pick.fmt === 'mp4' ? new Mp4OutputFormat() : new WebMOutputFormat()
   const target = o.writable ? new StreamTarget(o.writable, { chunked: true }) : new BufferTarget()
   const output = new Output({ format, target })
