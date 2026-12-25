@@ -90,7 +90,7 @@ test('an .ass file opens without its style codes', async ({ page }) => {
   await page.goto('./')
   const ass = '[Script Info]\nTitle: x\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:01.00,0:00:02.50,Default,,0,0,0,,{\\i1}Ciao{\\i0}, come stai?\\NBene.\n'
   await T(page, 'open-subs').setInputFiles({ name: 'Film.it.ass', mimeType: 'text/plain', buffer: Buffer.from(ass, 'utf8') })
-  await expect(T(page, 'notice')).toContainText('1 subtitles opened')
+  await expect(T(page, 'notice')).toContainText('1 subtitle opened')
   await expect(T(page, 'notice')).not.toContainText('encoding')
   expect(await texts(page)).toEqual(['Ciao, come stai?\nBene.'])
 })
