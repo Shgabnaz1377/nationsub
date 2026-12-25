@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { normalizeForScoring, scoringWords } from '../src/lib/persianNormalize'
+import { normalizeForScoring, persianWriting, scoringWords } from '../src/lib/persianNormalize'
 
 describe('normalizeForScoring', () => {
   it('unifies Arabic and Persian yeh and kaf', () => {
@@ -35,5 +35,21 @@ describe('scoringWords', () => {
   it('joins «نمی» too, but leaves a lone final «می» alone', () => {
     expect(scoringWords('نمی دونم')).toEqual(['نمیدونم'])
     expect(scoringWords('می')).toEqual(['می'])
+  })
+})
+
+describe('persianWriting: what the user sees', () => {
+  it('Persian letters for the Arabic ي ى ك', () => {
+    expect(persianWriting('علي كجا رفتي؟ حتى')).toBe('علی کجا رفتی؟ حتی')
+  })
+  it('Persian question mark, comma and semicolon after a Persian word', () => {
+    expect(persianWriting('کجایی?')).toBe('کجایی؟')
+    expect(persianWriting('چی گفتی ?')).toBe('چی گفتی؟')
+    expect(persianWriting('آره, ولی نه; فردا')).toBe('آره، ولی نه؛ فردا')
+  })
+  it('numbers and Latin words keep their punctuation', () => {
+    expect(persianWriting('قیمت 1,000 تومان')).toBe('قیمت 1,000 تومان')
+    expect(persianWriting('۱,۰۰۰ تومان')).toBe('۱,۰۰۰ تومان')
+    expect(persianWriting('OK? باشه')).toBe('OK? باشه')
   })
 })

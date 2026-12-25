@@ -21,7 +21,7 @@ import { applyMap, scaleOf, shiftCues, syncLine, type SyncPoint } from './lib/sy
 import { webgpuGain } from './lib/accuracy'
 import { decodeText } from './lib/decode'
 import { cueChecks, tooLongLines } from './lib/checks'
-import { persianLetters } from './lib/persianNormalize'
+import { persianWriting } from './lib/persianNormalize'
 import { maxCpsFor, readingChars, retimeCues } from './lib/timing'
 import { VAD_MODEL } from './lib/vad'
 import { MIRROR_MODELS } from './lib/mirror'
@@ -388,7 +388,7 @@ async function importSubs(f: File | undefined | null) {
   if (!parsed.length) { error.value = t('importNone', { f: f.name }); return }
   const guess = importLanguage(parsed.map((c) => c.text), spoken.value, lastSpoken())
   // Persian typed on an Arabic keyboard, or saved as Windows-1256, has Arabic ي and ك: use the Persian letters
-  if (guess === 'fa') for (const c of parsed) c.text = persianLetters(c.text)
+  if (guess === 'fa') for (const c of parsed) c.text = persianWriting(c.text)
   subsFile.value = f
   importParsed = { cues: parsed, lang: guess }
   importKeyNow = importKeyOf(f.name, text)
