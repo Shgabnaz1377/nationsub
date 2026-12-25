@@ -358,7 +358,7 @@ function resetResult() {
   tracks.original = []; tracks.tailOriginal = []
   progress.value = { done: 0, total: null, eta: null, speed: null }
 }
-const SUBS_RE = /\.(srt|vtt|ass|ssa)$/i
+const SUBS_RE = /\.(srt|vtt|ass|ssa|sbv)$/i
 function onPick(e: Event) { void openAny((e.target as HTMLInputElement).files?.[0]) }
 function onDrop(e: DragEvent) { e.preventDefault(); void openAny(e.dataTransfer?.files?.[0]) }
 /** a subtitle file dropped on the video box is opened as subtitles */
@@ -1169,7 +1169,7 @@ watch([uiLang], () => { document.documentElement.lang = uiLang.value; document.d
           <small>{{ t('dropHint') }}</small>
         </label>
         <label class="open-subs" data-test="open-subs-label">
-          <input type="file" accept=".srt,.vtt,.ass,.ssa,text/vtt,application/x-subrip" data-test="open-subs" @change="importSubs(($event.target as HTMLInputElement).files?.[0])" />
+          <input type="file" accept=".srt,.vtt,.ass,.ssa,.sbv,text/vtt,application/x-subrip" data-test="open-subs" @change="importSubs(($event.target as HTMLInputElement).files?.[0])" />
           <span>📄 {{ t('importOpen') }}</span>
           <small class="hint">{{ t('importOpenHint') }}</small>
         </label>
