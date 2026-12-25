@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **Invented lines in more languages:** Whisper's best-known made-up lines in Arabic («ترجمة نانسي قنقر»), Chinese («字幕由Amara.org社区提供», «请不吝点赞 订阅 转发…»), Japanese («ご視聴ありがとうございました»), Korean («시청해주셔서 감사합니다») and Russian («Продолжение следует», «Субтитры подогнал…») are now treated like the Persian, English and Italian ones: removed where no one speaks, flagged elsewhere.
 - **"1 subtitle", not "1 subtitles":** counts of one read correctly in English and Italian (opened, translated, retimed, re-wrapped, replaced, skipped, AI lines).
 - **Saves no longer pile up:** every film and subtitle file ever opened stayed in the browser's storage until it ran out, and then nothing could be saved. Now the 40 most recent saves are kept, and when the storage is full the oldest ones make room for the film being worked on.
 - **Find in Persian** finds a word however it was typed: «می‌خواهم» or «می خواهم» in the search also finds «میخواهم», the invisible zero-width non-joiner never stops a match, and Arabic ي/ك match Persian ی/ک. Replace writes the replacement as typed.
