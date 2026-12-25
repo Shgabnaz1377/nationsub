@@ -29,6 +29,14 @@ const OUTROS = [
   'gracias por ver el video', 'gracias por ver', 'suscríbete al canal', 'merci d avoir regardé cette vidéo', 'merci d avoir regardé', 'abonnez vous',
   'vielen dank fürs zuschauen', 'danke fürs zuschauen', 'obrigado por assistir', 'спасибо за просмотр', 'подписывайтесь на канал', 'izlediğiniz için teşekkürler',
   'شكرا على المشاهدة', 'اشترك في القناة',
+  // Whisper's best-known invented lines in other languages (it learned them from fansub and video credits):
+  // Arabic, Chinese, Japanese, Korean, Russian
+  'ترجمة نانسي قنقر', 'شكرا لكم على المشاهدة', 'اشتركوا في القناة', 'لا تنسوا الاشتراك في القناة',
+  '字幕由amara org社区提供', '请不吝点赞 订阅 转发 打赏支持明镜与点点栏目', '优优独播剧场 yoyo television series exclusive', '優優独播剧场 yoyo television series exclusive',
+  '谢谢观看', '感谢观看', '请订阅我的频道', '字幕志愿者',
+  'ご視聴ありがとうございました', 'ご視聴ありがとうございます', 'チャンネル登録をお願いします', 'チャンネル登録よろしくお願いします',
+  '시청해주셔서 감사합니다', '시청해 주셔서 감사합니다', '구독과 좋아요 부탁드립니다', '구독 좋아요 부탁드립니다',
+  'продолжение следует', 'субтитры подогнал симон', 'субтитры делал dimatorzok', 'редактор субтитров а синецкая корректор а егорова',
 ].map((p) => normalizeForScoring(p))
 const PREFIXES = CREDIT_PREFIXES.map((p) => normalizeForScoring(p))
 

@@ -40,3 +40,15 @@ describe('judgeCue in Chinese and Japanese', () => {
     expect(judgeCue('今天天气很好，我们去公园吧。', true)).toEqual({ action: 'keep' })
   })
 })
+
+describe("Whisper's invented lines in other languages", () => {
+  it('Arabic, Chinese, Japanese, Korean and Russian credit and outro lines are filler', () => {
+    for (const s of ['ترجمة نانسي قنقر', '字幕由Amara.org社区提供', '请不吝点赞 订阅 转发 打赏支持明镜与点点栏目', '優優独播剧场——YoYo Television Series Exclusive',
+      'ご視聴ありがとうございました', 'チャンネル登録をお願いします！', '시청해주셔서 감사합니다!', 'Продолжение следует...', 'Субтитры подогнал «Симон»!', '谢谢观看。'])
+      expect(isFillerLine(s), s).toBe(true)
+  })
+  it('a real line that only contains the phrase is not', () => {
+    expect(isFillerLine('他说谢谢观看这部电影的所有朋友们')).toBe(false)
+    expect(isFillerLine('Он сказал: продолжение следует завтра утром.')).toBe(false)
+  })
+})
