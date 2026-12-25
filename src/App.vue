@@ -384,7 +384,7 @@ async function importSubs(f: File | undefined | null) {
   let encoding: string
   // old Persian, Arabic, Russian or Chinese files are often not UTF-8 (src/lib/decode.ts)
   try { ({ text, encoding } = decodeText(new Uint8Array(await f.arrayBuffer()))) } catch (e) { fail(e); return }
-  const { cues: parsed, skipped } = parseSubtitles(text)
+  const { cues: parsed, skipped, repaired } = parseSubtitles(text)
   if (!parsed.length) { error.value = t('importNone', { f: f.name }); return }
   const guess = importLanguage(parsed.map((c) => c.text), spoken.value, lastSpoken())
   // Persian typed on an Arabic keyboard, or saved as Windows-1256, has Arabic ي and ك: use the Persian letters
@@ -400,6 +400,7 @@ async function importSubs(f: File | undefined | null) {
     ? t('importRestored', { f: f.name })
     : t('importDone', { n: parsed.length, l: getLanguage(guess).native }) +
       (skipped ? ' ' + t('importSkipped', { n: skipped }) : '') +
+      (repaired ? ' ' + t('importRepaired', { n: repaired }) : '') +
       (encoding !== 'utf-8' && !encoding.startsWith('utf-16') ? ' ' + t('importEncoding', { e: encoding }) : '')
 }
 function openImported(list: Cue[], lang: string, keepHistory = false) {

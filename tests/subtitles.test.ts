@@ -176,3 +176,23 @@ describe('YouTube .sbv', () => {
     expect(subtitleBaseName('Talk.en.sbv', () => true)).toBe('Talk')
   })
 })
+
+describe('cues that end before they start', () => {
+  it('keeps their words with a reading-time end, not past the next cue, and counts them', () => {
+    const r = parseSubtitles('1\n00:00:05,000 --> 00:00:02,000\nbackwards\n\n2\n00:00:05,600 --> 00:00:08,000\nnext\n\n3\n00:00:10,000 --> 00:00:10,000\nzero length but a long line of words here, read slowly\n')
+    expect(r.skipped).toBe(0)
+    expect(r.repaired).toBe(2)
+    expect(r.cues.map((c) => [c.start, c.end, c.text])).toEqual([
+      [5, 5.6, 'backwards'],
+      [5.6, 8, 'next'],
+      [10, 13.176, 'zero length but a long line of words here, read slowly'],
+    ])
+  })
+  it('a timing-only block with no words is still skipped, and good files report nothing repaired', () => {
+    expect(parseSubtitles('1\n00:00:05,000 --> 00:00:05,000\n\n2\n00:00:06,000 --> 00:00:07,000\nok\n')).toEqual({ cues: [{ id: 1, start: 6, end: 7, text: 'ok' }], skipped: 1 })
+  })
+  it('gives at least half a second when the next cue starts at once', () => {
+    const r = parseSubtitles('1\n00:00:05,000 --> 00:00:01,000\nhi\n\n2\n00:00:05,100 --> 00:00:06,000\nthere\n')
+    expect(r.cues[0]!.end).toBe(5.5)
+  })
+})

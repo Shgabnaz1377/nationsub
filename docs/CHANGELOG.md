@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **Opened files no longer lose lines with a wrong time.** A cue that ends before (or when) it starts, from a typo or a tool that writes 0-length cues, used to be dropped as broken with its words. Its words are now kept, with an end time that gives time to read it (1 to 4 s, not past the next cue), and the page says how many were changed.
 - **Ctrl+F (⌘F) in the editor** opens NationSub's own Find and replace with the cursor in it. The browser's find cannot see text inside the boxes of a long list and cannot replace; pressing Ctrl+F again in the box still gives it.
 - **YouTube .sbv files** (what YouTube Studio downloads) open like .srt and .vtt.
 - **Link previews:** a shared link to NationSub (WhatsApp, Telegram, LinkedIn, X…) now shows a card with the name, what it does and a picture, instead of a bare address. The page description no longer says only English, Italian and Persian, and iPhones get a home-screen icon.
