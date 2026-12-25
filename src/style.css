@@ -99,7 +99,7 @@ video::cue { font-family: 'Vazirmatn', system-ui, sans-serif; }
 .row { content-visibility: auto; contain-intrinsic-size: auto 104px; }
 .row.active { background: var(--hl); border-color: var(--accent); }
 .times { display: flex; align-items: center; gap: 6px; color: var(--muted); }
-.times input { width: 6.6rem; font-variant-numeric: tabular-nums; min-height: 40px; padding: 4px 8px; }
+.times input { width: calc(11ch + 18px); /* "1:14:59.125" fits whole */ box-sizing: border-box; font-variant-numeric: tabular-nums; min-height: 40px; padding: 4px 8px; }
 .row textarea { width: 100%; resize: vertical; min-height: 3.2rem; field-sizing: content; }
 textarea[dir='rtl'] { text-align: right; }
 .row.pending { opacity: .6; } .row.pending textarea, .row.pending input { cursor: default; }

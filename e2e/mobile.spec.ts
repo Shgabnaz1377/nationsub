@@ -241,3 +241,17 @@ test.describe('phone details at 360x740', () => {
     expect(info.cues).toBeGreaterThan(0)
   })
 })
+
+test('the longest time (1:14:59.125) shows whole in its box, on the smallest phone', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 })
+  await page.goto('./')
+  const srt = '1\n01:14:57,250 --> 01:14:59,125\nسلام، این یک خط آزمایشی است\n'
+  await T(page, 'open-subs').setInputFiles({ name: 'F.fa.srt', mimeType: 'application/x-subrip', buffer: Buffer.from(srt) })
+  const boxes = T(page, 'row').first().locator('.times input')
+  await expect(boxes.nth(1)).toHaveValue('1:14:59.125')
+  for (const i of [0, 1]) {
+    const fits = await boxes.nth(i).evaluate((el) => el.scrollWidth <= el.clientWidth)
+    expect(fits, `time box ${i} cuts its text`).toBe(true)
+  }
+  await expectNoOverflow(page, '320 wide')
+})
