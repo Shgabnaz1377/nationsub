@@ -6,7 +6,7 @@ import { parseSubtitles, toSrt, toVtt } from '../src/lib/subtitles'
 // random but repeatable inputs: the invariants every caller relies on must hold for all of them
 let seed = 1
 const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
-const WORDS = ['hello', 'سلام', 'world', 'خوب', '你好', 'a', 'longerword', 'x', '10:30', '؟', '!']
+const WORDS = ['hello', 'سلام', 'world', 'خوب', '你好', 'a', 'longerword', 'x', '10:30', '؟', '!', '&', '<3', 'R&D', '&amp;']
 const text = () => Array.from({ length: 1 + Math.floor(rnd() * 25) }, () => WORDS[Math.floor(rnd() * WORDS.length)]).join(' ')
 
 function inOrder(cues: { start: number; end: number }[]) {

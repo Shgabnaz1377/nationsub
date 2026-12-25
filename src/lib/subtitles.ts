@@ -45,8 +45,17 @@ export function cueText(text: string): string {
     .join('\n')
 }
 
-function body(cue: Cue, rtl: RtlMode): string {
-  const text = cueText(cue.text)
+/** WebVTT cue text is markup: "&" and "<" must be written as entities, or "I <3 you" shows as "I " in players */
+const vttEscape = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+const VTT_ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', nbsp: '\u00a0', lrm: '\u200e', rlm: '\u200f', quot: '"', apos: "'" }
+/** the entities a WebVTT file may use, back to characters */
+export const vttUnescape = (t: string) =>
+  t.replace(/&(amp|lt|gt|nbsp|lrm|rlm|quot|apos);|&#(\d+);|&#x([0-9a-f]+);/gi, (m, name?: string, dec?: string, hex?: string) =>
+    name ? VTT_ENTITIES[name.toLowerCase()]! : String.fromCodePoint(dec ? Number(dec) : parseInt(hex!, 16)))
+
+function body(cue: Cue, rtl: RtlMode, vtt = false): string {
+  const plain = cueText(cue.text)
+  const text = vtt ? vttEscape(plain) : plain
   if (rtl === 'auto') return text.split('\n').map((l) => (RTL_CHARS.test(l) ? rtlLines(l) : l)).join('\n')
   return rtl ? rtlLines(text) : text
 }
@@ -69,7 +78,7 @@ export function toSrt(cues: Cue[], rtl: RtlMode = false): string {
 export function toVtt(cues: Cue[], rtl: RtlMode = false, note = ''): string {
   const blocks = shown(cues).map(
     (c, i) =>
-      `${i + 1}\n${formatTimestamp(c.start, '.')} --> ${formatTimestamp(c.end, '.')}\n${body(c, rtl)}\n`,
+      `${i + 1}\n${formatTimestamp(c.start, '.')} --> ${formatTimestamp(c.end, '.')}\n${body(c, rtl, true)}\n`,
   )
   // a NOTE ends at the first blank line and may not contain "-->": keep it on one line, arrows removed
   const n = note.replace(/\s+/g, ' ').replace(/-->/g, '-').trim()
@@ -166,6 +175,7 @@ function parseAss(text: string): { cues: Cue[]; skipped: number } {
 export function parseSubtitles(input: string): { cues: Cue[]; skipped: number } {
   const text = input.replace(/^\ufeff/, '').replace(/\r\n?/g, '\n')
   if (/^\s*\[script info\]/i.test(text) || /^\[events\]\s*$/im.test(text)) return parseAss(text)
+  const vtt = /^\s*WEBVTT/.test(text)
   const blocks = text.split(/\n[ \t]*\n+/)
   const cues: Cue[] = []
   let skipped = 0
@@ -196,7 +206,7 @@ export function parseSubtitles(input: string): { cues: Cue[]; skipped: number } 
       let bodyLines = lines.slice(at + 1, next)
       if (next < lines.length && bodyLines.length && /^\s*\d+\s*$/.test(bodyLines[bodyLines.length - 1]!)) bodyLines = bodyLines.slice(0, -1)
       const body = bodyLines
-        .map((l) => l.replace(TAGS, '').replace(MARKS, '').trim())
+        .map((l) => { const x = l.replace(TAGS, ''); return (vtt ? vttUnescape(x) : x).replace(MARKS, '').trim() })
         .filter(Boolean)
         .join('\n')
       cues.push({ id: 0, start: t.start, end: t.end, text: body })
