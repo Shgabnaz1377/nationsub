@@ -150,3 +150,17 @@ describe('times written by other tools', () => {
     expect(parseSubtitles('1\n1:02:03 --> 1:02:05\nHi\n').cues[0]!.start).toBe(3723)
   })
 })
+
+describe('WebVTT markup characters', () => {
+  const cues = [{ id: 1, start: 1, end: 2, text: 'I <3 you & R&D <b>not bold</b>' }]
+  it('& < > are written as entities in .vtt, as they are in .srt', () => {
+    expect(toVtt(cues)).toContain('I &lt;3 you &amp; R&amp;D &lt;b&gt;not bold&lt;/b&gt;')
+    expect(toSrt(cues)).toContain('I <3 you & R&D <b>not bold</b>')
+  })
+  it('a .vtt reads back to the same text, and entities from other tools are decoded', () => {
+    expect(parseSubtitles(toVtt(cues)).cues[0]!.text).toBe('I <3 you & R&D <b>not bold</b>')
+    expect(parseSubtitles('WEBVTT\n\n00:01.000 --> 00:02.000\nTom &amp; Jerry&nbsp;&#169; &#x263A;\n').cues[0]!.text).toBe('Tom & Jerry\u00a0© ☺')
+    // an SRT has no entities: the text stays as written
+    expect(parseSubtitles('1\n00:00:01,000 --> 00:00:02,000\nAT&amp;T\n').cues[0]!.text).toBe('AT&amp;T')
+  })
+})
