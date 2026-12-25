@@ -53,3 +53,17 @@ describe('persianWriting: what the user sees', () => {
     expect(persianWriting('OK? باشه')).toBe('OK? باشه')
   })
 })
+
+describe('persianWriting: the verb prefix می', () => {
+  it('is joined to its verb with a half-space', () => {
+    expect(persianWriting('من می خواهم بروم')).toBe('من می\u200cخواهم بروم')
+    expect(persianWriting('نمی دونم')).toBe('نمی\u200cدونم')
+    expect(persianWriting('«می گم» نه')).toBe('«می\u200cگم» نه')
+  })
+  it('a word that only ends in می, or a می before a number or Latin word, is left alone', () => {
+    expect(persianWriting('قدیمی خانه')).toBe('قدیمی خانه')
+    expect(persianWriting('کمی صبر کن')).toBe('کمی صبر کن')
+    expect(persianWriting('می 5')).toBe('می 5')
+    expect(persianWriting('می\u200cخواهم')).toBe('می\u200cخواهم')
+  })
+})
