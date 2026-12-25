@@ -164,3 +164,15 @@ describe('WebVTT markup characters', () => {
     expect(parseSubtitles('1\n00:00:01,000 --> 00:00:02,000\nAT&amp;T\n').cues[0]!.text).toBe('AT&amp;T')
   })
 })
+
+describe('YouTube .sbv', () => {
+  it('reads the "start,end" timing lines', () => {
+    const sbv = '0:00:01.000,0:00:03.500\nHello there\nsecond line\n\n0:01:02.250,0:01:04.000\nسلام\n'
+    const { cues, skipped } = parseSubtitles(sbv)
+    expect(skipped).toBe(0)
+    expect(cues.map((c) => [c.start, c.end, c.text])).toEqual([[1, 3.5, 'Hello there\nsecond line'], [62.25, 64, 'سلام']])
+  })
+  it('the download name drops .sbv and the language tag', () => {
+    expect(subtitleBaseName('Talk.en.sbv', () => true)).toBe('Talk')
+  })
+})

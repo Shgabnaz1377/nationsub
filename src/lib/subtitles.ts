@@ -93,7 +93,7 @@ const LANG3 = new Set(['eng', 'ita', 'per', 'fas', 'ara', 'arm', 'hye', 'aze', '
  * Only a language tag is taken off, so "Film.WEB.srt" stays "Film.WEB".
  */
 export function subtitleBaseName(name: string, isLang: (code: string) => boolean): string {
-  const base = name.replace(/\.(srt|vtt|ass|ssa)$/i, '')
+  const base = name.replace(/\.(srt|vtt|ass|ssa|sbv)$/i, '')
   const m = /\.([a-z]{2,3})(?:[-_][a-z]{2,4})?$/i.exec(base)
   if (m && (isLang(m[1]!.toLowerCase()) || LANG3.has(m[1]!.toLowerCase()))) return base.slice(0, m.index)
   return base
@@ -174,6 +174,9 @@ function parseAss(text: string): { cues: Cue[]; skipped: number } {
 
 export function parseSubtitles(input: string): { cues: Cue[]; skipped: number } {
   const text = input.replace(/^\ufeff/, '').replace(/\r\n?/g, '\n')
+  // YouTube's .sbv: "0:00:01.000,0:00:03.500" as the timing line; read as SRT by writing the arrow in
+  if (/^\s*\d+:\d{2}:\d{2}\.\d{3},\d+:\d{2}:\d{2}\.\d{3}\s*$/m.test(text) && !text.includes('-->'))
+    return parseSubtitles(text.replace(/^(\s*\d+:\d{2}:\d{2}\.\d{3}),(\d+:\d{2}:\d{2}\.\d{3})\s*$/gm, '$1 --> $2'))
   if (/^\s*\[script info\]/i.test(text) || /^\[events\]\s*$/im.test(text)) return parseAss(text)
   const vtt = /^\s*WEBVTT/.test(text)
   const blocks = text.split(/\n[ \t]*\n+/)

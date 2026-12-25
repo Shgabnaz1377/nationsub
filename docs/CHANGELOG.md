@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **YouTube .sbv files** (what YouTube Studio downloads) open like .srt and .vtt.
 - **Link previews:** a shared link to NationSub (WhatsApp, Telegram, LinkedIn, X…) now shows a card with the name, what it does and a picture, instead of a bare address. The page description no longer says only English, Italian and Persian, and iPhones get a home-screen icon.
 - **Persian letters and punctuation in Persian subtitles:** Whisper sometimes writes Persian with the Arabic ي and ك (it learned from Arabic text too), and with the Latin ? , ; instead of ؟ ، ؛. A translator into Persian can too. They now become ی ک ؟ ، ؛ (punctuation only after a Persian word, so «1,000» and «OK?» stay), as the letters already did in opened Persian files, so search, fonts and spell checkers work. Arabic subtitles keep their own letters. The verb prefix «می / نمی» is joined to its verb with a half-space («می خواهم» → «می‌خواهم»), as Persian is spelled.
 - **Time boxes wide enough:** a time after the first hour with milliseconds (1:14:59.125) was cut to "1:14:59.12" in its box; the boxes now fit the longest time, also on a 320-pixel phone.
