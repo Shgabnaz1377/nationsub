@@ -2,6 +2,7 @@
 
 ## Unreleased
 - **Burned-in subtitles use the right font from the first frame.** The page loads a font's letters only when it shows them, and bold Persian is usually not on screen, so the first frames of a burned video were drawn in a fallback font (checked in Chromium). The letters the subtitles need are now loaded before the first frame (waiting at most 4 s).
+- **Each subtitle box now says which language it holds.** The page is marked as the language of its menus, so the browser spell-checked Persian or Italian subtitles as English (red lines everywhere), screen readers read them with the wrong voice, and Chinese and Japanese could get each other's character shapes. The boxes now carry the language shown (the original or the translation).
 - **Opened files no longer lose lines with a wrong time.** A cue that ends before (or when) it starts, from a typo or a tool that writes 0-length cues, used to be dropped as broken with its words. Its words are now kept, with an end time that gives time to read it (1 to 4 s, not past the next cue), and the page says how many were changed.
 - **Ctrl+F (⌘F) in the editor** opens NationSub's own Find and replace with the cursor in it. The browser's find cannot see text inside the boxes of a long list and cannot replace; pressing Ctrl+F again in the box still gives it.
 - **YouTube .sbv files** (what YouTube Studio downloads) open like .srt and .vtt.
