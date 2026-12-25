@@ -158,3 +158,21 @@ test('auto-detect says Hindi: one tap starts again in Urdu (they sound almost th
   await T(page, 'new-file').click()
   await expect(T(page, 'spoken')).toHaveValue('ur')
 })
+
+test('Ctrl+F opens the page Find box and puts the cursor in it; a second Ctrl+F is left to the browser', async ({ page }) => {
+  await run(page)
+  await expect(T(page, 'find')).not.toHaveAttribute('open', '')
+  await page.locator('body').click({ position: { x: 2, y: 2 } })
+  await page.keyboard.press('Control+f')
+  await expect(T(page, 'find')).toHaveAttribute('open', '')
+  await expect(T(page, 'find-text')).toBeFocused()
+  await page.keyboard.type('zz')
+  // inside the box, the same keys are not taken again (the browser's own find stays reachable)
+  const taken = await T(page, 'find-text').evaluate((el) => {
+    const e = new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true, cancelable: true })
+    el.dispatchEvent(e)
+    return e.defaultPrevented
+  })
+  expect(taken).toBe(false)
+  await expect(T(page, 'find-text')).toHaveValue('zz')
+})

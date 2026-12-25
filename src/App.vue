@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import '@fontsource/vazirmatn/400.css'
 import '@fontsource/vazirmatn/700.css'
 import Logo from './components/Logo.vue'
@@ -943,6 +943,18 @@ function onEditorKey(e: KeyboardEvent): boolean {
 }
 function onKey(e: KeyboardEvent) {
   if (onEditorKey(e)) { e.preventDefault(); return }
+  // Ctrl/Cmd+F in the editor opens the page's own Find and replace (the browser's find does not reach text inside
+  // the boxes of a long list, and cannot replace); a second Ctrl/Cmd+F there gives the browser's find
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f' && canEdit.value) {
+    const box = document.querySelector<HTMLDetailsElement>('[data-test="find"]')
+    const input = box?.querySelector<HTMLInputElement>('[data-test="find-text"]')
+    if (box && input && document.activeElement !== input) {
+      e.preventDefault()
+      box.open = true
+      void nextTick(() => { input.focus(); input.select() })
+      return
+    }
+  }
   const el = e.target as HTMLElement | null
   if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return
   // Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z or Ctrl+Y: the list's own undo (inside a text box the browser's undo works on its text)
