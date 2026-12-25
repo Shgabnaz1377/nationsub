@@ -84,5 +84,8 @@ export function persianWriting(text: string): string {
     .replace(/\u0643/g, '\u06A9')
     // and Persian punctuation after a Persian word: «کجایی?» → «کجایی؟», «آره, ولی» → «آره، ولی» (Whisper writes the
     // Latin ones). After a digit or a Latin word they stay, so «1,000» and «OK?» are untouched.
+    // the verb prefix می / نمی is joined to its verb with a half-space: «می خواهم» → «می‌خواهم» (Persian spelling;
+    // Whisper writes a space). Only before a Persian letter, and only the whole word «می» or «نمی».
+    .replace(/(^|[\s\u00AB(«"'])(ن?می) (?=[\u0620-\u064A\u066E-\u06D3\u06D5\u06FA-\u06FF])/g, '$1$2\u200c')
     .replace(/([\u0620-\u064A\u066E-\u06D3\u06D5\u06FA-\u06FF][\u064B-\u065F\u0670]*)\s*([?,;])/g, (_, a: string, p: string) => a + ({ '?': '؟', ',': '،', ';': '؛' } as Record<string, string>)[p]!)
 }
